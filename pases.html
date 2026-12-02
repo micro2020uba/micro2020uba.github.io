@@ -2794,6 +2794,7 @@ function renderForm(){
   col.innerHTML = `
     ${esPeek ? '<div class="peek-banner">👁 Estás viendo esta cama solo para consultar: <b>no está en tu lista de pacientes</b>. Para sumarla usá <b>+ Cama</b>.</div>' : ''}
     <div class="patient-actions">
+      <button type="button" class="secondary small" id="epicrisisPatientBtn" title="Abre el Redactor de epicrisis con este paciente">✍ Redactar epicrisis</button>
       <button type="button" class="secondary small danger" id="vaciarPatientBtn">Vaciar carpeta (alta)</button>
     </div>
     <fieldset>
@@ -2960,6 +2961,7 @@ function renderForm(){
   renderEvolBuilder(p, uiState);
 
   fld('vaciarPatientBtn').addEventListener('click', ()=> vaciarCarpeta(p));
+  fld('epicrisisPatientBtn').addEventListener('click', ()=>{ try{ flushPendingSaves(); }catch(_){} location.href = 'index.html?open=redactor&cama=' + encodeURIComponent(camaCode(p.cama) || p.id); });
 }
 
 
