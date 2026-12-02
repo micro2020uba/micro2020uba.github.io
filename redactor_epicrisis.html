@@ -25,7 +25,7 @@ button:hover{background:var(--ink);color:var(--paper)}button.pri{background:var(
 <div class="app"><div>
 <div class="card"><b>1. Paciente</b>
 <div id="liveSt" class="warn" style="margin-top:8px;background:#f1efe8;border-color:#c9c4b8">Buscando pacientes en vivo…</div>
-<div id="loginBox" style="display:none"><details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px">Opcional: iniciar sesión para traer los pacientes en vivo</summary><span class="lbl">Mismo usuario del Pase de guardia</span>
+<div id="loginBox" style="display:none"><details open style="margin-top:6px"><summary style="cursor:pointer;font-size:12px"><b>Iniciar sesión para traer los pacientes del Pase de guardia</b></summary><span class="lbl">Mismo usuario del Pase de guardia</span>
 <div class="row"><div><input type="email" id="lgE" placeholder="correo" autocomplete="username"></div><div><input type="password" id="lgP" placeholder="contraseña" autocomplete="current-password"></div></div>
 <div class="row"><button class="pri" id="lgB">Ingresar</button></div></details></div>
 <div style="margin-top:8px"><b style="font-size:12px">Pase de sala (.md)</b>
@@ -243,14 +243,16 @@ import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,setPersist
 import {getFirestore,collection,doc,onSnapshot} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 const app=getApps().length?getApp():initializeApp({apiKey:"AIzaSyDrBZV9QSlG27Sl0rXbwP7HGWBHQTYe56I",authDomain:"pases-c121c.firebaseapp.com",projectId:"pases-c121c",storageBucket:"pases-c121c.firebasestorage.app",messagingSenderId:"261660416072",appId:"1:261660416072:web:e500450ad82c33de1be07d"});
 const auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id),LONG=['soloquimicayaruqui@gmail.com','pases@gmail.com'];
+try{const pe=localStorage.getItem('authPrefillEmail');if(pe)$('lgE').value=pe}catch(e){}
+$('lgP').onkeydown=e=>{if(e.key==='Enter')$('lgB').click()};
 let un=[];const stop=()=>{un.forEach(f=>{try{f()}catch(e){}});un=[]};
 onAuthStateChanged(auth,u=>{stop();
  un.push(onSnapshot(collection(db,'pacientes'),sn=>window.__epi.docs(sn.docs.map(d=>({id:d.id,data:d.data()}))),e=>{const denied=e&&e.code==='permission-denied';
-  window.__epi.state(denied&&!auth.currentUser?'login':'err',denied&&!auth.currentUser?'Sin conexión en vivo (es opcional): cargá el pase .md acá abajo, o iniciá sesión para traer los pacientes del Pase de guardia.':'No se pudieron leer los pacientes ('+(e&&e.code||'error')+'). Usá el .md.')}));
+  window.__epi.state(denied&&!auth.currentUser?'login':'err',denied&&!auth.currentUser?'Iniciá sesión con el mismo usuario del Pase de guardia para traer tus pacientes desde la base (o cargá el .md como alternativa).':'No se pudieron leer los pacientes ('+(e&&e.code||'error')+'). Usá el .md.')}));
  un.push(onSnapshot(doc(db,'config','customItems'),sn=>window.__epi.camas(sn.exists()?(sn.data()||{}).camasVisibles:null),()=>{}));
  if(u&&!$('lo')){const b=document.createElement('button');b.id='lo';b.textContent='Cerrar sesión';b.style.marginTop='6px';b.onclick=()=>signOut(auth);$('liveCtl').appendChild(b)}});
 $('lgB').onclick=async()=>{const e=$('lgE').value.trim(),p=$('lgP').value;if(!e||!p)return;
- try{await setPersistence(auth,LONG.includes(e.toLowerCase())?browserLocalPersistence:browserSessionPersistence);await signInWithEmailAndPassword(auth,e,p);$('lgP').value=''}
- catch(x){window.__epi.state('login','No se pudo iniciar sesión: revisá correo y contraseña.')}};
+ try{await setPersistence(auth,LONG.includes(e.toLowerCase())?browserLocalPersistence:browserSessionPersistence);await signInWithEmailAndPassword(auth,e,p);$('lgP').value='';try{localStorage.setItem('authPrefillEmail',e)}catch(_){}}
+ catch(x){window.__epi.state('login','No se pudo iniciar sesión ('+(x&&x.code||'error')+'): revisá correo y contraseña.')}};
 </script>
 </body></html>
