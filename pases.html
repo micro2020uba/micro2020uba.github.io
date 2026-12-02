@@ -6,7 +6,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Pase de guardia — archivero</title>
+<title>Pase de guardia — archivero · v. 01/12/2026 b</title>
 <!-- ===== PWA: para que el ícono de la pantalla de inicio abra siempre
      la misma ventana (en vez de una pestaña nueva de Chrome cada vez) ===== -->
 <!-- Recuerda esta pantalla para reabrirla al tocar el ícono de la app -->
@@ -531,6 +531,8 @@
   /* ===== Biblioteca por patología ===== */
   .bib-card{border:1px solid var(--line-soft);border-left:4px solid #2f6f8f;background:#f6fafc;padding:8px 10px;margin:0 0 8px;}
   .bib-titulo{font-weight:700;font-size:12.5px;margin-bottom:4px;}
+  details.bib-card > summary.bib-titulo{cursor:pointer;margin-bottom:0;}
+  details.bib-card[open] > summary.bib-titulo{margin-bottom:6px;}
   .bib-fila{display:flex;gap:6px;align-items:flex-start;font-size:12.5px;margin:3px 0;cursor:pointer;}
   .bib-fam{margin:4px 0 6px;} .bib-famtit{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#2f6f8f;border-bottom:1px solid #d5e3ea;margin-bottom:2px;}
   .bib-sub{font-size:11px;color:#667;font-weight:400;display:block;}
@@ -1798,9 +1800,14 @@ function bibBuscadorPlantillas(){
   });
   sel.addEventListener('change', ()=>{ if(inp.value) reset(); });
 }
+/* «Diagnósticos sugeridos» y «Recordatorios» arrancan SIEMPRE contraídos al abrir cada paciente. Si se
+   abren, siguen abiertos mientras se usa esa ficha (Reanalizar, Aplicar, tildar…); al cambiar de
+   paciente vuelven a quedar contraídos. */
+let bibAbierto = { pid:null, dx:false, rec:false };
 function bibRender(p){
   const box = fld('bibBox');
   if(!box || !p) return;
+  if(bibAbierto.pid !== p.id) bibAbierto = { pid:p.id, dx:false, rec:false };
   bibBuscadorPlantillas();
   const sug = bibSugerir(p);
   const aplicadas = bibIdsActuales(p);
@@ -1824,8 +1831,8 @@ function bibRender(p){
   const redac = bibRedacAuto();
   let dxPrev = '';
   try{ dxPrev = bibDxSentence(p, BIBLIOTECA, bibFechaEvol()) || ''; }catch(e){ dxPrev = ''; }
-  let html = `<div class="bib-card">
-    <div class="bib-titulo">🔎 Diagnósticos sugeridos según la ficha (MI · MC · ASOC · ANT · CULT)</div>
+  let html = `<details class="bib-card" id="bibDxDet" ${bibAbierto.dx ? 'open' : ''}>
+    <summary class="bib-titulo">🔎 Diagnósticos sugeridos según la ficha (MI · MC · ASOC · ANT · CULT) <span class="bib-sub">${activas.length ? '· '+activas.length+(activas.length===1?' sugerido':' sugeridos') : '· sin coincidencias'}</span></summary>
     ${activas.length ? agrupar(activas) : '<div class="bib-sub">Sin coincidencias activas. Completá MI / MC / ASOC y tocá «Reanalizar».</div>'}
     ${otras.length ? `<details class="bib-det2"><summary class="bib-sub">Resueltos / históricos (${otras.length})</summary>${agrupar(otras)}</details>` : ''}
     <div class="plantilla-actions" style="margin-top:6px;">
@@ -1838,7 +1845,7 @@ function bibRender(p){
   if(aplicadas.length) html += `<div class="bib-sub" style="margin-top:4px;">Aplicada: <b>${escapeHtml(aplicadas.map(bibNombre).join(' + '))}</b></div>`;
   const avisos = aplicadas.length ? bibAvisos(aplicadas, BIBLIOTECA, isChecked) : [];
   if(avisos.length) html += `<div class="bib-aviso">⚠ Contradicen el diagnóstico: ${escapeHtml(avisos.map(a=>itemPhrase(a.sys,a.kind,a.id,p)).join(', '))}. <button type="button" class="secondary small" id="bibCorregirBtn">Quitar esos tildes</button></div>`;
-  html += `</div>`;
+  html += `</details>`;
 
   const ents = marcadas.map(id=>(BIBLIOTECA.patologias||[]).find(e=>e.id === id)).filter(Boolean);
   if(ents.length){
@@ -1853,7 +1860,7 @@ function bibRender(p){
       </div>`).join('')).join('');
     const pend = []; ents.forEach(e=>(e.pendientes||[]).forEach(t=>{ if(pend.indexOf(t) === -1) pend.push(t); }));
     const frases = []; ents.forEach(e=>(e.frases||[]).forEach(t=>frases.push(t)));
-    html += `<details class="bib-det" open><summary>📋 Recordatorios para la HC y el pase <span class="bib-sub" id="bibContador">(${hechos}/${total} cubiertos hoy)</span></summary>
+    html += `<details class="bib-det" id="bibRecDet" ${bibAbierto.rec ? 'open' : ''}><summary>📋 Recordatorios para la HC y el pase <span class="bib-sub" id="bibContador">(${hechos}/${total} cubiertos hoy)</span></summary>
       ${grupos}
       <div class="plantilla-actions">
         <button type="button" class="secondary small" id="bibCopiarFaltan">📋 Copiar lo que falta</button>
@@ -1866,6 +1873,9 @@ function bibRender(p){
     </details>`;
   }
   box.innerHTML = html;
+  { const dxDet = fld('bibDxDet'), recDet = fld('bibRecDet');
+    if(dxDet) dxDet.addEventListener('toggle', ()=>{ bibAbierto.dx = dxDet.open; });
+    if(recDet) recDet.addEventListener('toggle', ()=>{ bibAbierto.rec = recDet.open; }); }
   const sel = fld('evolPlantilla'); if(sel) bibAsegurarOpcion(sel, p.plantillaSeleccionada);
   const btnAp = fld('bibAplicarBtn');
   if(btnAp) btnAp.addEventListener('click', ()=>{
@@ -2232,7 +2242,7 @@ function patientDataForSave(p, opts){
   if(opts && opts.includeGuardiaFields){
     rest.manejo = manejo; rest.datos = datos; rest.hechos = hechos;
   }
-  return rest;
+  return JSON.parse(JSON.stringify(rest));   // sin campos undefined (Firestore los rechaza)
 }
 function savePatientNow(p, opts){
   const fs = fsApi();
@@ -2245,8 +2255,9 @@ function savePatientNow(p, opts){
   const vigente = patients.includes(p) ? p : patients.find(x=>x.id===p.id);
   if(!vigente) return;
   p = vigente;
-  fs.setDoc(fs.doc(fs.db,'pacientes',p.id), patientDataForSave(p, opts), {merge:true}).catch(()=>{
-    fld('status').textContent = 'No se pudo guardar en la nube — revisá tu conexión.';
+  fs.setDoc(fs.doc(fs.db,'pacientes',p.id), patientDataForSave(p, opts), {merge:true}).catch((err)=>{
+    console.error('Guardado falló', p.id, err);
+    fld('status').textContent = 'No se pudo guardar '+p.id+' en la nube ('+((err&&err.code)||'error')+') — revisá tu conexión.';
   });
 }
 function schedulePatientSave(p, delay){
@@ -2316,7 +2327,9 @@ function scrollFormToTop(){
 }
 /* Carpeta por defecto: la de menor número de cama. */
 function firstPatientId(){
-  const ordenados = sortedPatients();
+  /* Solo entre las camas de "mis pacientes". Antes se tomaba la de menor número de TODA la base,
+     y si era una ficha vacía (ej. C105) aparecía como "Sin nombre" y, al borrarla, saltaba la siguiente. */
+  const ordenados = sortedPatients().filter(p=>enMiLista(p) && ((p.nombre||'').trim() || (p.dni||'').trim() || !p.cama));
   return ordenados.length ? ordenados[0].id : null;
 }
 
@@ -2695,6 +2708,20 @@ function laboResumen(serie, def){
   if(serie.length>1) tend = ' · de '+laboVal(primero.v)+' ('+laboFecha(primero.t)+') a '+laboVal(ult.v)+' ('+laboFecha(ult.t)+')';
   return serie.length+(serie.length===1?' medición':' mediciones')+' · mín '+laboVal(Math.min.apply(null,vs))+' · máx '+laboVal(Math.max.apply(null,vs))+u+tend;
 }
+/* En el título de cada sección se ve qué hay cargado, sin abrirla. */
+function etiquetasImgLabo(p){
+  const si = fld('sumImg'), sl = fld('sumLabo');
+  if(!si || !sl || !p) return;
+  const nImg = (p.img||'').split(/\n\s*\n/).filter(s=>s.trim()).length;
+  si.textContent = 'IMG — Imágenes · ' + (nImg ? nImg+(nImg===1?' estudio':' estudios') : 'sin datos');
+  let t = 'LABO — Laboratorio · ';
+  if((p.labo||'').trim()){
+    const L = laboDe(p), n = L.entradas.length;
+    const fs_ = L.entradas.filter(e=>!e.sinFecha).map(e=>e.t);
+    t += n+(n===1?' extracción':' extracciones')+(fs_.length ? ' · última '+laboFecha(Math.max.apply(null,fs_)) : '');
+  } else t += 'sin datos';
+  sl.textContent = t;
+}
 function renderLaboPanel(p){
   const box = fld('laboPanel');
   if(!box || !p) return;
@@ -2846,14 +2873,14 @@ function renderForm(){
     </details>
 
     <details class="collapsible" data-sec="img">
-      <summary>IMG — Imágenes</summary>
+      <summary id="sumImg">IMG — Imágenes</summary>
       <div class="collapsible-body">
         <div class="field"><textarea data-f="img" style="min-height:140px;" placeholder="Estudios por imágenes (se carga completo desde el pase)"></textarea></div>
       </div>
     </details>
 
     <details class="collapsible" data-sec="labo">
-      <summary>LABO — Laboratorio</summary>
+      <summary id="sumLabo">LABO — Laboratorio</summary>
       <div class="collapsible-body">
         <div id="laboPanel" class="labo-panel"></div>
         <div class="field"><label>Texto completo del laboratorio (todo el historial de la internación, tal como viene del pase)</label>
@@ -2891,8 +2918,10 @@ function renderForm(){
   renderItemList('asocList', p, 'asoc');
   renderItemList('cultList', p, 'cult');
   renderLaboPanel(p);
-  { const taLabo = col.querySelector('[data-f="labo"]'); let tLabo = null;
-    if(taLabo) taLabo.addEventListener('input', ()=>{ clearTimeout(tLabo); tLabo = setTimeout(()=>renderLaboPanel(p), 500); }); }
+  etiquetasImgLabo(p);
+  { const taLabo = col.querySelector('[data-f="labo"]'), taImg = col.querySelector('[data-f="img"]'); let tLabo = null;
+    if(taLabo) taLabo.addEventListener('input', ()=>{ clearTimeout(tLabo); tLabo = setTimeout(()=>{ renderLaboPanel(p); etiquetasImgLabo(p); }, 500); });
+    if(taImg) taImg.addEventListener('input', ()=>etiquetasImgLabo(p)); }
 
   fld('miAddBtn').addEventListener('click',()=>{
     const v = fld('miNuevo').value.trim();
@@ -5636,7 +5665,11 @@ function iniciarAppPrincipal(){
     } else {
       checklistConfig = { custom:{}, edits:{}, hidden:{}, order:{}, info:{}, plantillasBase:{}, customPlantillas:{}, nombresPlantillas:{}, defaults:{}, salidas:{}, estadoOptions:null, camasVisibles:null };
     }
-    if(getSelected() && !formBusy()) renderForm();
+    /* Llegó la lista real de "Camas mostradas": si la carpeta abierta por defecto era una ficha vacía
+       que no es de esa lista, se pasa a la primera de la lista. */
+    { const sp = getSelected();
+      if(sp && !enMiLista(sp) && sp.id!==peekId && !(sp.nombre||'').trim()) selectedId = firstPatientId(); }
+    if(getSelected() && !formBusy()) renderForm(); else if(!getSelected()) renderForm();
     renderSidebar();
   }, ()=>{});
   /* En config/patientRoster ya no vive el listado de pacientes (eso ahora
@@ -5985,7 +6018,7 @@ function parsePase(md, opts){
       ant: cleanBlock(raw.ant,false), mc: cleanBlock(raw.mc,false),
       mi: splitItems(raw.mi, split ? 'mi' : false), asoc: splitItems(raw.asoc, split),
       cult: splitCultItems(raw.cult), evol: cleanBlock(raw.evol,true),
-      labo: formatLabo(cleanBlock(raw.labo,true)), img: cleanBlock(raw.img,true),
+      labo: formatLabo(cleanBlock(raw.labo,true)), img: formatImg(cleanBlock(raw.img,true)),
       pend: pend.active, pendResuelto: pend.struck, plan: cleanBlock(raw.plan,false),
       warnings: pw
     };
@@ -6109,7 +6142,7 @@ var LAB_ALIAS = [
   ['ph','ph'],['pco2','pco2'],['po2','po2'],['hco3','hco3'],['eb','eb'],['so2','so2'],['anion gap','gap'],['gap','gap'],['ac lac','lac'],['lactato','lac'],['lact','lac'],['lac','lac'],
   ['cpk','cpk'],['ldh','ldh'],['amilasemia','amil'],['amilasa','amil'],
   ['colesterol t','colt'],['no hdl','_'],['hdl','hdl'],['ldl','ldl'],['tg','tg'],['sat transf','_'],['tibc','_'],['uibc','_'],
-  ['transferrina','transf'],['ferritina','ferritina'],['ac folico','folico'],['vit b12','b12'],['b12','b12'],['fe','fe'],
+  ['transferrina','transf'],['ferritina','ferritina'],['ac folico','folico'],['vitamina b12','b12'],['vit b12','b12'],['b12','b12'],['fe','fe'],['bilt','bt'],['bild','bd'],['linf','l'],
   ['tsh','tsh'],['t3','t3'],['t4l','t4l'],['pth','pth'],['prealbumina','prealb']
 ];
 var LAB_ALIAS_MAP = {};
@@ -6141,6 +6174,26 @@ function formatLabo(txt){
   var lineas = [t.slice(0, f[0].ini)];
   f.forEach(function(x, i){ lineas.push(t.slice(x.ini, i+1<f.length ? f[i+1].ini : t.length)); });
   return lineas.map(function(s){ return s.replace(/[ \t]+/g,' ').trim(); }).filter(Boolean).join('\n');
+}
+/* IMG: cada estudio empieza con su fecha («18/11 Examen…», «1/12: ECOGRAFÍA…»). Se deja cada estudio en su
+   párrafo. La fecha solo cuenta si abre el texto o viene después de un punto («…de la muestra. 11/11 TOMOGRAFÍA»);
+   una fecha en medio de una frase («estudio previo del 14/10») no corta. No se pierde ni se cambia texto. */
+function formatImg(txt){
+  var t = String(txt==null?'':txt).replace(/[ \t]+\n/g,'\n').trim();
+  if(!t) return '';
+  var re = /(^|[\n.:;)]\s*)(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*(\d{2,4}))?(?=\s*[:.\-\u2013]?\s*[A-Za-z\u00C0-\u00FA])(?!\s*\/)/g;
+  var cortes = [], m;
+  while((m = re.exec(t))){
+    var d = +m[2], mo = +m[3];
+    if(d<1 || d>31 || mo<1 || mo>12) continue;
+    var ini = m.index + m[1].length;
+    if(ini > 0) cortes.push(ini);
+  }
+  if(!cortes.length) return t;
+  var partes = [], ant = 0;
+  cortes.forEach(function(c){ partes.push(t.slice(ant, c)); ant = c; });
+  partes.push(t.slice(ant));
+  return partes.map(function(s){ return s.replace(/\s+$/,'').replace(/^\s+/,''); }).filter(function(s){ return /[A-Za-z0-9\u00C0-\u00FF]/.test(s); }).join('\n\n');   // se descartan restos de formato («*» suelto)
 }
 function laboNum(s, key){
   var x = String(s).replace('%','').replace(',','.');
@@ -6231,7 +6284,7 @@ function parseLabo(texto, ref){
   return { entradas: entradas, series: series, descartados: desc.n, dudosas: dudosas };
 }
 
-  return { parsePase: parsePase, normCama: normCama, splitCultText: splitCultText, parseLabo: parseLabo, formatLabo: formatLabo, sexoPorNombre: sexoPorNombre, LAB_DEF: LAB_DEF };
+  return { parsePase: parsePase, normCama: normCama, splitCultText: splitCultText, parseLabo: parseLabo, formatLabo: formatLabo, formatImg: formatImg, sexoPorNombre: sexoPorNombre, LAB_DEF: LAB_DEF };
 })();
 
 /* ================= Unificación: un documento por cama =================
@@ -6659,10 +6712,14 @@ function analizarImport(parsed, noTrasladar){
     const teniaPaciente = tienePacienteFicha(cur);
     const reemplazo = !origen && !!ocupante && teniaPaciente;
 
-    const ref = (cur && cur.lastImport) || null;
+    /* Persona distinta a la que había (o ficha vacía): lo anterior no sirve para nada, se toma TODO del .md,
+       incluso lo que en el .md venga vacío, y no cuenta lo que se había editado a mano. */
+    const limpio = reemplazo || (!!cur && !teniaPaciente);
+    const ref = limpio ? null : ((cur && cur.lastImport) || null);
     const campos = IMPORT_FIELDS.map(f=>{
       const prev = cur ? cur[f.key] : (f.list ? [] : '');
-      const changed = f.list ? listaImportCambia(prev, nuevo[f.key]) : !mismoValor(f.key, prev, nuevo[f.key]);
+      const changed = limpio ? !mismoValor(f.key, prev, nuevo[f.key])
+                             : (f.list ? listaImportCambia(prev, nuevo[f.key]) : !mismoValor(f.key, prev, nuevo[f.key]));
       const vacioNuevo = !valorTexto(f.key, nuevo[f.key]).trim();
       const manual = !!(ref && (f.list ? !mismasClaves(prev, ref[f.key]) : valorTexto(f.key, prev) !== (ref[f.key]||'')));
       /* Un campo que en el .md viene vacío no pisa lo que ya había cargado. */
@@ -6680,7 +6737,9 @@ function analizarImport(parsed, noTrasladar){
         mostrar: mostrar,
         /* Lo editado a mano después de la última importación manda: se muestra
            la diferencia pero la casilla arranca destildada. */
-        aplicar: mostrar && (f.list ? true : !manual)
+        /* El .md es la fuente: identificación, LABO e IMG siempre se toman del .md (la casilla se puede destildar).
+           Solo MC y ANT escritos a mano por vos se respetan en un paciente que ya estaba. */
+        aplicar: mostrar && (f.list || ['nombre','edad','dni','fi','img','labo'].indexOf(f.key)!==-1 ? true : !manual)
       };
     });
 
@@ -6701,6 +6760,7 @@ function analizarImport(parsed, noTrasladar){
       code: code,
       accion: accion,
       reset: reemplazo,
+      limpio: limpio,
       vaciada: camasVaciadas.has(code),
       sexo: np.sexo || (!reemplazo && cur && cur.sexo) || '',
       campos: campos,
@@ -6930,8 +6990,9 @@ function escribirFichaCompleta(p){
   if(!fs || !p || !p.id) return;
   clearTimeout(saveTimers[p.id]);
   delete pendingSavePatients[p.id];
-  fs.setDoc(fs.doc(fs.db,'pacientes',p.id), patientDataForSave(p, {includeGuardiaFields:true})).catch(()=>{
-    fld('status').textContent = 'No se pudo guardar en la nube — revisá tu conexión.';
+  fs.setDoc(fs.doc(fs.db,'pacientes',p.id), patientDataForSave(p, {includeGuardiaFields:true})).catch((err)=>{
+    console.error('Guardado falló', p.id, err);
+    fld('status').textContent = 'No se pudo guardar '+p.id+' en la nube ('+((err&&err.code)||'error')+') — revisá tu conexión.';
   });
 }
 function numeroDeCama(code){ return String(parseInt(String(code).replace(/\D/g,''), 10)); }
@@ -6958,7 +7019,7 @@ function seguirCamas(lista, movs){
    cambio, por si hay que deshacerla. Un solo nivel de deshacer. */
 let lastImportUndo = null;
 function aplicarImport(plan){
-  let camas = 0, nuevos = 0, traslados = 0;
+  let camas = 0, nuevos = 0, traslados = 0, imgLabo = 0;
   const avisos = [];
 
   /* 0) Foto previa de todo lo que se va a tocar */
@@ -6998,7 +7059,7 @@ function aplicarImport(plan){
   plan.entradas.forEach(e=>{
     if(e.accion === 'sin-cambios' || e.accion === 'traslado') return;
     const aAplicar = e.campos.filter(c=>c.aplicar);
-    if(!aAplicar.length && !e.reset) return;
+    if(!aAplicar.length && !e.reset && !e.limpio) return;
 
     let p = patients.find(x=>x.id===e.code) || patients.find(x=>camaCode(x.cama)===e.code);
     if(!p){
@@ -7011,21 +7072,29 @@ function aplicarImport(plan){
       if(selectedId === viejo) selectedId = e.code;
     }
     p.cama = e.code;
-    aAplicar.forEach(c=>{
-      p[c.key] = c.list ? ordenarListaImport(c.next, p[c.key], p.lastImport && p.lastImport[c.key]) : c.next;
-    });
-    if(e.sexo && !p.sexo) p.sexo = e.sexo;
-    if(e.reset){
-      /* Paciente nuevo en la cama: lo de la persona anterior no sirve. */
-      p.evol = ''; p.evolCount = 0; p.lastEstado = ''; p.lastChecklist = null;
-      p.manejo = []; p.datos = {}; p.hechos = {};
+    if(aAplicar.some(c=>c.key==='img' || c.key==='labo')) imgLabo++;
+    if(e.limpio){
+      /* Paciente nuevo (o ficha vacía): se parte de una ficha en blanco y se carga solo lo que trae el .md.
+         Así no quedan restos del paciente anterior (ítems de MI/ASOC/cultivos escritos a mano, plantilla, etc.). */
+      const blanco = newPatient(e.code);
+      Object.keys(p).forEach(k=>{ if(k!=='id') delete p[k]; });
+      Object.keys(blanco).forEach(k=>{ if(k!=='id') p[k] = blanco[k]; });
+      p.cama = e.code;
+      e.campos.forEach(c=>{
+        p[c.key] = c.list ? (c.next||[]).map(i=>({text:i.text, resuelto:!!i.resuelto})) : (c.next==null ? '' : c.next);
+      });
       p.sexo = e.sexo || '';            // el sexo del paciente anterior no se hereda
-      nuevos++;
+      if(e.reset) nuevos++;
+    } else {
+      aAplicar.forEach(c=>{
+        p[c.key] = c.list ? ordenarListaImport(c.next, p[c.key], p.lastImport && p.lastImport[c.key]) : c.next;
+      });
+      if(e.sexo && !p.sexo) p.sexo = e.sexo;
     }
     p.lastImport = snapshotImport(p);
     p.lastImportAt = Date.now();
-    if(e.vaciada) escribirFichaCompleta(p);   // el documento era de otro paciente que se mudó
-    else savePatientNow(p, e.reset ? {includeGuardiaFields:true} : undefined);
+    if(e.vaciada || e.limpio) escribirFichaCompleta(p);   // el documento cambia de dueño: escritura entera, sin merge
+    else savePatientNow(p);
     camas++;
     if(e.aviso) avisos.push(e.aviso);
   });
@@ -7042,6 +7111,7 @@ function aplicarImport(plan){
     });
     p.id = code;
     p.cama = code;
+    if(e.campos.some(c=>c.aplicar && (c.key==='img' || c.key==='labo'))) imgLabo++;
     e.campos.filter(c=>c.aplicar).forEach(c=>{
       p[c.key] = c.list ? ordenarListaImport(c.next, p[c.key], p.lastImport && p.lastImport[c.key]) : c.next;
     });
@@ -7108,7 +7178,7 @@ function aplicarImport(plan){
   lastRenderedPatientId = null;
   if(!patients.find(p=>p.id===selectedId)) selectedId = firstPatientId();
   renderAll();
-  return { camas: camas, nuevos: nuevos, traslados: traslados, altas: altas, avisos: avisos };
+  return { camas: camas, nuevos: nuevos, traslados: traslados, altas: altas, imgLabo: imgLabo, avisos: avisos };
 }
 
 /* Restaura cada ficha tocada por la última importación aplicada a como estaba
@@ -7289,6 +7359,7 @@ function deshacerImport(){
     applyBtn.disabled = true;
     const res = aplicarImport(importPlan);
     let msg = 'Listo: se actualizaron ' + res.camas + ' camas.';
+    if(res.imgLabo) msg += ' Laboratorio (LABO) e imágenes (IMG) cargados completos en ' + res.imgLabo + ' cama(s).';
     if(res.traslados) msg += ' ' + res.traslados + ' paciente(s) cambiaron de cama (la ficha se movió con su evolución y pendientes).';
     if(res.altas) msg += ' ' + res.altas + ' paciente(s) que ya no figuraban en el pase (posible alta u óbito) se sacaron del sistema.';
     if(res.nuevos) msg += ' ' + res.nuevos + ' cama(s) con paciente nuevo (se reiniciaron evolución y pendientes).';
@@ -7302,6 +7373,7 @@ function deshacerImport(){
       (res.avisos.length ? '<ul>' + res.avisos.map(a=>'<li>'+impEsc(a)+'</li>').join('') + '</ul>' : '') +
       '<p>Estos avisos aparecen una sola vez, acá, en el informe de importación.</p></div>';
     refreshUndoBtn();
+    closeImport();
   });
 
   undoBtn.addEventListener('click', ()=>{
@@ -7325,7 +7397,7 @@ function deshacerImport(){
    y antes de que el login dispare iniciarAppPrincipal() (que es asíncrono). */
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
 import {
-  getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot
+  getFirestore, initializeFirestore, collection, doc, setDoc, deleteDoc, onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -7338,7 +7410,9 @@ const firebaseConfig = {
 };
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
-const db = getFirestore(app);
+let db;
+try { db = initializeFirestore(app, { ignoreUndefinedProperties: true }); }
+catch(_) { db = getFirestore(app); }
 
 window.__fsBridge = {
   db, collection, doc, setDoc, deleteDoc, onSnapshot,
