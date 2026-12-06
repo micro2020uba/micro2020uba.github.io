@@ -71,6 +71,23 @@ button,input{font:inherit;color:inherit}
 .sum.a{background:var(--a-soft)} .sum.b{background:var(--b-soft)}
 .sum b{display:block;font-size:1.9rem;margin-top:2px;font-variant-numeric:tabular-nums}
 .sum.a b{color:var(--a)} .sum.b b{color:var(--b)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 16px}
+.chip{border:2px solid var(--line);background:var(--card);border-radius:999px;padding:8px 16px;font-weight:700;cursor:pointer;min-width:64px}
+.chip[aria-pressed=true]{border-color:var(--ok);background:var(--ok);color:#fff}
+@media (prefers-color-scheme:dark){.chip[aria-pressed=true]{color:#10142b}}
+.sav .ln{display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:.9rem;color:var(--mute)}
+.sav .ln b{display:inline;font-size:1rem;margin:0;color:var(--ink)}
+.sav .big2{margin-top:10px;font-size:.85rem;color:var(--mute)}
+.sav .big2 b{display:block;font-size:1.9rem;color:var(--ok)}
+.neg{color:var(--warn)!important}
+.fld label{display:block;font-size:.8rem;color:var(--mute);margin-bottom:2px}
+.fld input[type=month]{width:100%;border:2px solid var(--line);background:var(--card);border-radius:10px;padding:8px 10px;font-weight:700}
+.gbar{height:18px;border-radius:9px;background:var(--line);overflow:hidden;margin:16px 0 4px}
+.gbar i{display:block;height:100%;background:var(--ok);transition:width .3s}
+.verdict{margin:14px 0 0;padding:12px 14px;border-radius:12px;font-weight:600}
+.verdict.ok{background:var(--b-soft);color:var(--ok)} .verdict.no{background:var(--a-soft);color:var(--warn)}
+.sav2 .ln{display:flex;justify-content:space-between;gap:8px;margin-top:8px;font-size:.9rem;color:var(--mute)}
+.sav2 .ln b{font-size:1.15rem;margin:0;display:inline;color:var(--ink)}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;min-width:560px}
 th,td{padding:10px 8px;text-align:right;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -153,6 +170,39 @@ th:first-child,td:first-child{text-align:left}
           <div class="sum b"><span id="sB"></span><b id="sBv"></b><small id="sBp"></small></div>
         </div>
       </div>
+
+      <div class="card">
+        <h2>4. Ahorro: lo que queda después de los gastos</h2>
+        <p class="sub" style="margin-bottom:10px">A cada sueldo se le resta lo que le toca pagar. ¿Qué parte de lo que queda quieren ahorrar?</p>
+        <div class="chips" id="chips" role="group" aria-label="Porcentaje a ahorrar"></div>
+        <div class="summary sav">
+          <div class="sum a"><span id="vA"></span>
+            <div class="ln"><span>Le queda</span><b id="rA"></b></div>
+            <div class="big2">Ahorra<b id="svA"></b></div>
+            <div class="ln"><span>Para gastar libre</span><b id="frA"></b></div></div>
+          <div class="sum b"><span id="vB"></span>
+            <div class="ln"><span>Le queda</span><b id="rB"></b></div>
+            <div class="big2">Ahorra<b id="svB"></b></div>
+            <div class="ln"><span>Para gastar libre</span><b id="frB"></b></div></div>
+        </div>
+        <p class="hint" id="svHint"></p>
+      </div>
+
+      <div class="card">
+        <h2>5. Meta de ahorro de los dos</h2>
+        <div class="cols">
+          <div class="fld"><label for="goalAmt">Meta total</label><div class="amt"><span>$</span><input id="goalAmt" inputmode="numeric" placeholder="0"></div></div>
+          <div class="fld"><label for="goalEnd">Quieren llegar en (mes)</label><input type="month" id="goalEnd"></div>
+        </div>
+        <div class="cols" style="margin-top:12px">
+          <div class="fld"><label for="goalBase">Ya tienen ahorrado desde antes</label><div class="amt"><span>$</span><input id="goalBase" inputmode="numeric" placeholder="0"></div></div>
+          <div class="fld"><label for="varios">Gastos varios que prevén este mes</label><div class="amt"><span>$</span><input id="varios" inputmode="numeric" placeholder="0"></div></div>
+        </div>
+        <div class="gbar" aria-hidden="true"><i id="gFill"></i></div>
+        <p class="hint" id="gProg" style="margin-top:0"></p>
+        <div id="goalRes"></div>
+        <div class="fld" style="margin-top:16px"><label for="realSaved">Lo que realmente ahorraron entre los dos este mes (cargarlo al terminar el mes)</label><div class="amt"><span>$</span><input id="realSaved" inputmode="numeric" placeholder="0"></div></div>
+      </div>
     </section>
 
     <section id="vHist" hidden>
@@ -176,7 +226,9 @@ const firebaseConfig = {
 /* ================================================================================= */
 
 const COL = "gastos_pareja";           // una ficha por mes (id "2026-12") + una ficha "_config" con los nombres
-const DEFAULT_EXP = ["Alquiler","Expensas","Internet","Luz","Gas","Comida"];
+const DEFAULT_EXP = [["Alquiler",0],["Expensas",0],["Internet",0],["Luz",0],["Gas",0],["Comida",0]];
+const PCTS = [0,10,20,30,40,50];
+const getPct = m => (m.savePct==null ? 20 : m.savePct);
 const MESES = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
 const $ = id => document.getElementById(id);
 const NB = "\u00A0";
@@ -187,17 +239,19 @@ const ymKey = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
 const nowKey = ymKey(new Date());
 let cur = nowKey;
 
-firebase.initializeApp(firebaseConfig);
-const fs = firebase.firestore();
-let names = ["Ella","Él"], months = {}, timers = {}, deferRender = false;
+let fs = null;
+try{ firebase.initializeApp(firebaseConfig); fs = firebase.firestore(); }catch(e){ console.error("Firebase no disponible:", e); }
+let goal = {amount:10000000, end:"2027-08", base:0};
+let names = ["Dai","Santy"], months = {}, timers = {}, deferRender = false;
 
 /* ---------- Firestore en tiempo real ---------- */
 function listen(){
+  if(!fs){ $("syncTxt").textContent = "Sin conexión a Firebase: modo prueba, no se guarda"; return; }
   $("syncTxt").textContent = "Conectando…";
   fs.collection(COL).onSnapshot(snap=>{
     snap.docChanges().forEach(ch=>{
       const id = ch.doc.id, d = ch.doc.data();
-      if(id==="_config"){ if(d.names) names = d.names; return; }
+      if(id==="_config"){ if(d.names) names = d.names; if(d.goal) goal = Object.assign({}, goal, d.goal); return; }
       if(timers[id]) return;                       // hay un cambio mío sin guardar: no lo piso
       if(ch.type==="removed") delete months[id]; else months[id] = d;
     });
@@ -205,18 +259,20 @@ function listen(){
     const ae = document.activeElement;
     if(ae && ae.tagName==="INPUT"){ deferRender = true; updateTotals(); }
     else render();
-  }, err=>{ $("syncTxt").textContent = "Sin conexión o sin permiso (revisá las reglas de Firestore)"; console.error(err); });
+  }, err=>{ $("syncTxt").textContent = "Sin conexión o sin permiso (revisá las reglas de Firestore)"; console.error(err); render(); });
 }
 function saveMonth(k){
   clearTimeout(timers[k]);
   $("syncTxt").textContent = "Guardando…";
   timers[k] = setTimeout(()=>{
     const m = months[k];
-    fs.collection(COL).doc(k).set({incA:m.incA, incB:m.incB, exp:m.exp, touched:true}).then(()=>{ delete timers[k]; $("syncTxt").textContent="✓ Guardado y compartido"; })
+    if(!fs){ delete timers[k]; return; }
+    fs.collection(COL).doc(k).set({incA:m.incA, incB:m.incB, exp:m.exp, savePct:getPct(m), varios:m.varios||0, saved:m.saved||0, touched:true}).then(()=>{ delete timers[k]; $("syncTxt").textContent="✓ Guardado y compartido"; })
       .catch(e=>{ delete timers[k]; $("syncTxt").textContent="No se pudo guardar"; console.error(e); });
   }, 600);
 }
-function saveNames(){ fs.collection(COL).doc("_config").set({names}); }
+function saveCfg(){ if(!fs) return; fs.collection(COL).doc("_config").set({names, goal}, {merge:true}); }
+const saveNames = saveCfg;
 
 /* ---------- Lógica ---------- */
 function shift(k,d){ const [y,m]=k.split("-").map(Number); return ymKey(new Date(y,m-1+d,1)); }
@@ -224,8 +280,8 @@ function label(k){ const [y,m]=k.split("-").map(Number); return MESES[m-1]+" "+y
 function getMonth(k){
   if(!months[k]){
     const prev = Object.keys(months).filter(x=>x<k).sort().pop(), p = prev && months[prev];
-    months[k] = { incA:p?p.incA:0, incB:p?p.incB:0, touched:false,
-      exp:(p?p.exp.map(e=>e.name):DEFAULT_EXP).map(n=>({name:n,amount:0,paid:false})) };
+    months[k] = { incA:p?p.incA:0, incB:p?p.incB:0, touched:false, savePct:p?getPct(p):20, varios:p?(p.varios||0):0, saved:0,
+      exp:(p?p.exp.map(e=>[e.name,0]):DEFAULT_EXP).map(([n,a])=>({name:n,amount:a,paid:false})) };
   }
   return months[k];
 }
@@ -274,7 +330,10 @@ function render(){
     r.querySelector(".n span").textContent = e.name;
     r.querySelector(".n input").setAttribute("aria-label","Marcar "+e.name+" como pagado");
     r.querySelector(".del").setAttribute("aria-label","Quitar "+e.name);
-    const inp = r.querySelector(".amt input"); inp.setAttribute("aria-label","Importe de "+e.name);
+    const inp = r.querySelector(".amt input");
+    const pk = Object.keys(months).filter(x=>x<cur).sort().pop(), pe = pk && months[pk].exp.find(x=>x.name===e.name);
+    inp.placeholder = pe && pe.amount ? showNum(pe.amount) : "0";   // sugerencia en gris: lo del mes anterior
+    inp.setAttribute("aria-label","Importe de "+e.name);
     inp.value = showNum(e.amount);
     bindMoney(inp, v=>{ e.amount=v; saveMonth(cur); updateTotals(); });
     r.querySelector(".n input").addEventListener("change", ev=>{ e.paid=ev.target.checked; r.classList.toggle("paid",e.paid); saveMonth(cur); });
@@ -282,9 +341,21 @@ function render(){
     box.appendChild(r);
   });
   if(!m.exp.length) box.innerHTML = '<div class="empty">No hay gastos. Agregá el primero abajo.</div>';
+  $("goalAmt").value = showNum(goal.amount); $("goalBase").value = showNum(goal.base);
+  $("goalEnd").value = goal.end; $("varios").value = showNum(m.varios); $("realSaved").value = showNum(m.saved);
+  renderChips();
   updateTotals();
 }
 
+function renderChips(){
+  const m=getMonth(cur), box=$("chips"); box.innerHTML="";
+  PCTS.forEach(p=>{
+    const b=document.createElement("button"); b.type="button"; b.className="chip"; b.textContent=p+"%";
+    b.setAttribute("aria-pressed", getPct(m)===p);
+    b.onclick=()=>{ m.savePct=p; m.touched=true; saveMonth(cur); renderChips(); updateTotals(); };
+    box.appendChild(b);
+  });
+}
 function updateTotals(){
   const m = getMonth(cur), {pa} = split(m), rows = $("rows").querySelectorAll(".row");
   let tot=0,tA=0,tB=0;
@@ -297,7 +368,49 @@ function updateTotals(){
   $("tA").dataset.who=names[0]; $("tB").dataset.who=names[1];
   $("sA").textContent=names[0]+" paga"; $("sB").textContent=names[1]+" paga";
   $("sAv").textContent=money(tA); $("sBv").textContent=money(tB);
+  const pct=getPct(m), rem=[m.incA-tA, m.incB-tB];
+  const sv=rem.map(r=>r>0?Math.round(r*pct/100):0), fr=rem.map((r,i)=>r-sv[i]);
+  $("vA").textContent=names[0]; $("vB").textContent=names[1];
+  $("rA").textContent=money(rem[0]); $("rB").textContent=money(rem[1]);
+  $("rA").classList.toggle("neg",rem[0]<0); $("rB").classList.toggle("neg",rem[1]<0);
+  $("svA").textContent=money(sv[0]); $("svB").textContent=money(sv[1]);
+  $("frA").textContent=money(fr[0]); $("frB").textContent=money(fr[1]);
+  $("svHint").textContent = (m.incA+m.incB)===0 ? "Cargá los sueldos arriba para ver cuánto pueden ahorrar."
+    : (rem[0]<0||rem[1]<0) ? "Atención: los gastos superan el sueldo de uno de los dos, por eso no se calcula ahorro para esa persona."
+    : `Juntos ahorran ${money(sv[0]+sv[1])} este mes (${pct}% de lo que les queda).`;
+  updateGoal(m, pa, rem);
   $("sAp").textContent=fmtPct(pa*100)+" del total"; $("sBp").textContent=fmtPct((1-pa)*100)+" del total";
+}
+
+const esc = s => String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function monthsLeft(from,to){ const [y1,m1]=from.split("-").map(Number), [y2,m2]=to.split("-").map(Number); return (y2-y1)*12+(m2-m1)+1; }
+function updateGoal(m, pa, rem){
+  const pb = 1-pa, sumAll = Object.keys(months).reduce((s,k)=>s+(months[k].saved||0),0);
+  const sumBefore = Object.keys(months).filter(k=>k<cur).reduce((s,k)=>s+(months[k].saved||0),0);
+  const total = (goal.base||0)+sumAll, pctDone = goal.amount>0 ? Math.min(100,total/goal.amount*100) : 0;
+  $("gFill").style.width = pctDone+"%";
+  $("gProg").textContent = `Llevan ${money(total)} de ${money(goal.amount)} (${fmtPct(pctDone)}).`;
+  const left = goal.end ? monthsLeft(cur, goal.end) : 0;
+  const remaining = goal.amount - (goal.base||0) - sumBefore;
+  const box = $("goalRes");
+  if(!goal.amount || !goal.end){ box.innerHTML = '<p class="hint">Elegí la meta y el mes para ver el cálculo.</p>'; return; }
+  if(remaining<=0){ box.innerHTML = '<div class="verdict ok">¡Meta cumplida! 🎉 Ya llegaron a ' + money(goal.amount) + '.</div>'; return; }
+  if(left<=0){ box.innerHTML = `<div class="verdict no">La fecha límite (${label(goal.end)}) ya pasó y faltan ${money(remaining)}. Cambiá el mes para recalcular.</div>`; return; }
+  const need = Math.ceil(remaining/left), needA = Math.round(need*pa), needB = need-needA;
+  const capA = Math.max(0, Math.round(rem[0]-(m.varios||0)*pa)), capB = Math.max(0, Math.round(rem[1]-(m.varios||0)*pb)), cap = capA+capB;
+  let v;
+  if(cap>=need) v = `<div class="verdict ok">✓ Van bien. Este mes pueden ahorrar ${money(cap)} y necesitan ${money(need)}: les sobran ${money(cap-need)}.</div>`;
+  else {
+    const n = cap>0 ? Math.ceil(remaining/cap) : 0;
+    const arrive = n>0 ? `A este ritmo llegarían en ${label(shift(cur,n-1))}.` : "Con estos números no les queda margen para ahorrar.";
+    v = `<div class="verdict no">Este mes les faltan ${money(need-cap)} para el ritmo de la meta. ${arrive}</div>`;
+  }
+  box.innerHTML = `<p class="sub" style="margin:14px 0 8px">Faltan ${money(remaining)} y quedan ${left} ${left===1?"mes":"meses"} (contando este) hasta ${label(goal.end)}.</p>
+   <div class="summary sav2">
+    <div class="sum a"><span>${esc(names[0])}</span><div class="ln"><span>Debe ahorrar por mes</span><b>${money(needA)}</b></div><div class="ln"><span>Puede ahorrar este mes</span><b>${money(capA)}</b></div></div>
+    <div class="sum b"><span>${esc(names[1])}</span><div class="ln"><span>Debe ahorrar por mes</span><b>${money(needB)}</b></div><div class="ln"><span>Puede ahorrar este mes</span><b>${money(capB)}</b></div></div>
+   </div>${v}
+   <p class="hint">"Puede ahorrar" = lo que le queda después de sus gastos, menos su parte de los gastos varios.${(m.varios||0)===0?" Cargá un estimado de gastos varios para que el cálculo sea más realista.":""}</p>`;
 }
 
 function renderHist(){
@@ -324,12 +437,18 @@ $("prev").onclick=()=>{ cur=shift(cur,-1); render(); };
 $("next").onclick=()=>{ cur=shift(cur,1); render(); };
 $("btnNow").onclick=()=>{ cur=nowKey; render(); };
 
+bindMoney($("goalAmt"), v=>{ goal.amount=v; saveCfg(); updateTotals(); });
+bindMoney($("goalBase"), v=>{ goal.base=v; saveCfg(); updateTotals(); });
+$("goalEnd").addEventListener("change", e=>{ goal.end=e.target.value; saveCfg(); updateTotals(); });
+bindMoney($("varios"), v=>{ const m=getMonth(cur); m.varios=v; saveMonth(cur); updateTotals(); });
+bindMoney($("realSaved"), v=>{ const m=getMonth(cur); m.saved=v; m.touched=true; saveMonth(cur); updateTotals(); });
 bindMoney($("incA"), v=>{ const m=getMonth(cur); m.incA=v; saveMonth(cur); paintInc(m); updateTotals(); });
 bindMoney($("incB"), v=>{ const m=getMonth(cur); m.incB=v; saveMonth(cur); paintInc(m); updateTotals(); });
 ["A","B"].forEach((w,i)=>{
-  $("name"+w).addEventListener("input", e=>{ names[i]=e.target.value||(i?"Él":"Ella"); saveNames(); paintInc(getMonth(cur)); updateTotals();
+  $("name"+w).addEventListener("input", e=>{ names[i]=e.target.value||(i?"Santy":"Dai"); saveNames(); paintInc(getMonth(cur)); updateTotals();
     $("hA").textContent="Le toca a "+names[0]; $("hB").textContent="Le toca a "+names[1]; });
 });
+render();
 listen();
 document.addEventListener("focusout", ()=>{ setTimeout(()=>{ if(deferRender && !(document.activeElement&&document.activeElement.tagName==="INPUT")) render(); },150); });
 
