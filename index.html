@@ -219,6 +219,18 @@
       <span class="go">Abrir →</span>
     </button>
 
+    <!-- GASTOS EN PAREJA: modal con iframe hacia gastos_pareja.html. Acceso libre, sin
+         login; los datos se guardan en Firestore y los
+         ven los dos en tiempo real. -->
+    <button type="button" class="tool-card" id="openGastosBtn">
+      <div class="icon">
+        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15.5V19h-2v-1.5c-1.4-.2-2.5-1-2.8-2.3l1.9-.6c.2.7.8 1.2 1.9 1.2 1 0 1.6-.4 1.6-1 0-.7-.6-.9-1.9-1.3-1.7-.5-3.3-1-3.3-2.9 0-1.3 1-2.2 2.6-2.5V6h2v1.5c1.2.2 2.1.9 2.5 2l-1.8.7c-.3-.7-.8-1-1.7-1-.9 0-1.4.4-1.4.9 0 .6.5.8 1.8 1.2 1.8.5 3.4 1.1 3.4 3 0 1.4-1.1 2.4-2.9 2.8Z"/></svg>
+      </div>
+      <h2>Gastos en pareja</h2>
+      <p>Reparto de alquiler, expensas, servicios y comida en proporción a los sueldos de cada uno, con ficha por mes e historial compartido. Acceso libre, sin necesidad de iniciar sesión.</p>
+      <span class="go">Abrir →</span>
+    </button>
+
     <!-- Para sumar una herramienta nueva más adelante, copiá uno de los
          .tool-card de arriba (o el placeholder de abajo) y armá su propio
          acceso: navegación de página completa (como Pase de guardia) o
@@ -324,6 +336,16 @@
   </div>
 </div>
 
+<div class="labo-standalone-overlay" id="gastosStandaloneOverlay">
+  <div class="labo-standalone-modal">
+    <div class="labo-standalone-header">
+      <span>GASTOS EN PAREJA — reparto según sueldos</span>
+      <button type="button" class="labo-standalone-close" id="gastosStandaloneCloseBtn" title="Cerrar">×</button>
+    </div>
+    <iframe id="gastosStandaloneFrame" title="Gastos en pareja" src=""></iframe>
+  </div>
+</div>
+
 <script>
 (function(){
   const today = new Date();
@@ -352,6 +374,7 @@
   const CONTACTOS_VERSION = '2026-10-22-1';
   const DOCX_VERSION = '2026-11-11-1';
   const REDACTOR_VERSION = '2026-12-01-1';
+  const GASTOS_VERSION = '2026-12-06-2';
 
 /* ---- Pase de guardia: navegación de página completa ---- */
 document.getElementById('openPaseBtn').addEventListener('click', ()=>{
@@ -539,6 +562,24 @@ document.getElementById('openGuardiasBtn').addEventListener('click', ()=>{
   document.addEventListener('keydown', (e)=>{ if(e.key === 'Escape' && overlay.classList.contains('open')) closeRed(); });
 })();
 
+/* ---- Gastos en pareja: modal con iframe hacia gastos_pareja.html ---- */
+(function(){
+  const overlay = document.getElementById('gastosStandaloneOverlay');
+  const frame = document.getElementById('gastosStandaloneFrame');
+  const openBtn = document.getElementById('openGastosBtn');
+  const closeBtn = document.getElementById('gastosStandaloneCloseBtn');
+  function openGastos(){
+    try{localStorage.setItem('pwa_last','gastos')}catch(e){}
+    if(!frame.dataset.loaded){ frame.src = 'gastos_pareja.html?v=' + encodeURIComponent(GASTOS_VERSION); frame.dataset.loaded = '1'; }
+    overlay.classList.add('open');
+  }
+  function closeGastos(){ try{localStorage.removeItem('pwa_last')}catch(e){} overlay.classList.remove('open'); }
+  openBtn.addEventListener('click', openGastos);
+  closeBtn.addEventListener('click', closeGastos);
+  overlay.addEventListener('click', (e)=>{ if(e.target === overlay) closeGastos(); });
+  document.addEventListener('keydown', (e)=>{ if(e.key === 'Escape' && overlay.classList.contains('open')) closeGastos(); });
+})();
+
 /* ---- Reabrir la última herramienta al tocar el ícono de la app ----
    El manifest lanza la app con "?source=pwa". Cada herramienta guarda en
    localStorage ('pwa_last') cuál fue la última que abriste. Si entrás por
@@ -550,7 +591,7 @@ document.getElementById('openGuardiasBtn').addEventListener('click', ()=>{
     const direct = new URLSearchParams(location.search).get('open');
     const last = direct || localStorage.getItem('pwa_last');
     if(!fromApp && !direct){ localStorage.removeItem('pwa_last'); return; }
-    const ids = { pase:'openPaseBtn', guardias:'openGuardiasBtn', labo:'openLaboBtn', calc:'openCalcBtn', bh:'openBhBtn', contactos:'openContactosBtn', guia:'openGuiaBtn', docx:'openDocxBtn', redactor:'openRedactorBtn' };
+    const ids = { pase:'openPaseBtn', guardias:'openGuardiasBtn', labo:'openLaboBtn', calc:'openCalcBtn', bh:'openBhBtn', contactos:'openContactosBtn', guia:'openGuiaBtn', docx:'openDocxBtn', redactor:'openRedactorBtn', gastos:'openGastosBtn' };
     if(last && ids[last]) document.getElementById(ids[last]).click();
   }catch(e){}
 })();
