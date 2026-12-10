@@ -2388,7 +2388,7 @@ function bedNumberOfPatient(p){
   return m ? parseInt(m[0],10) : NaN;
 }
 function getCamasVisibles(){
-  return (checklistConfig.camasVisibles && checklistConfig.camasVisibles.length)
+  return Array.isArray(checklistConfig.camasVisibles)
     ? checklistConfig.camasVisibles.map(String)
     : ['101','109','120','127'];
 }
@@ -2415,8 +2415,15 @@ function renderCamasVisiblesBar(){
       const list = getCamasVisibles().filter(c=>c!==btn.dataset.cama);
       checklistConfig.camasVisibles = list;
       saveCustomLocal();
-      renderCamasVisiblesBar();
-      renderSidebar();
+      const sp = getSelected();
+      if(sp && !enMiLista(sp)){
+        selectedId = firstPatientId();
+        peekId = null;
+        lastRenderedPatientId = null;
+        renderAll();
+      } else {
+        renderSidebar();
+      }
     });
   });
   // Nota: el combobox para agregar cama (input#camaAddInput) ya no depende de
