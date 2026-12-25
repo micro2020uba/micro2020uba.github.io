@@ -884,6 +884,7 @@
 .panel.locked>.tot,.panel.collapsed>.tot{display:none}
 .panel.collapsed>.panel-body,.panel.collapsed>.panel-foot,.panel.collapsed>.lock-note{display:none!important}
 .panel.collapsed>.sum{display:grid}
+#patWarn button{margin:4px 4px 2px 0;padding:5px 10px;border:1px solid #4a3000;border-radius:14px;background:#fff;font-weight:700}
 </style>
 </head>
 <body>
@@ -1323,6 +1324,7 @@
       merged.sort((a,b)=>a.id-b.id);
       saveHistorial(merged);
       renderHistorial();
+      if (window.bhAutoPurge) window.bhAutoPurge();
     }, err=>{
       console.error('Error escuchando el historial en Firebase (se sigue usando el local):', err);
     });
@@ -1337,6 +1339,7 @@
     if (saved.peso) state.peso = saved.peso;
     state.dni = saved.dni || '';
     state.collapsed = saved.collapsed || [];
+    state.keepDni = saved.keepDni || '';
     if (saved.baseline) state.baseline = saved.baseline;
     const migratedPhp = migratePhpFrom(saved);
     if (migratedPhp) state.phpSegments = migratedPhp;
@@ -2636,6 +2639,7 @@
     state.cama = '';
     state.dni = '';
     state.collapsed = [];
+    state.keepDni = '';
     state.peso = 60;
     state.phpSegments = [ { id:'php1', rate:21, desde:0 } ];
     state.atbEnabled = false;
@@ -2818,15 +2822,62 @@
     document.documentElement.style.setProperty('--pc', color);
     el('patNow').innerHTML = `<b>CAMA ${escapeHtml(state.cama||'—')}</b>${escapeHtml(state.nombre||'sin nombre')}`;
     const info = guardia[bedKey(state.cama)];
-    const differs = info && state.dni && info.dni && bedKey(info.dni) !== bedKey(state.dni);
+    const differs = info && state.dni && info.dni && bedKey(info.dni) !== bedKey(state.dni) && state.keepDni !== info.dni;
     el('patWarn').hidden = !differs;
-    el('patWarn').textContent = differs ? `⚠ Guardias tiene otro DNI en esta cama: ${info.nombre}` : '';
+    el('patWarn').innerHTML = differs ? `⚠ En Guardias, esta cama figura con: <b>${escapeHtml(info.nombre)}</b><br><button type="button" data-w="new">Borrar el anterior y cargar este</button> <button type="button" data-w="keep">Mantener el actual</button>` : '';
     el('patTabs').innerHTML = PS.list.map(p=>{
       const d = p.data || {};
       return `<button type="button" data-id="${p.id}" class="${p.id===PS.active?'on':''}" style="--c:${PCOLORS[p.color%PCOLORS.length]}">${p.id===PS.active?'✔ ':''}${escapeHtml(d.cama||'Nuevo')}</button>`;
     }).join('') + '<button type="button" data-id="+" style="--c:#333">+ Paciente</button>' +
       (PS.list.length>1 ? '<button type="button" data-id="x" style="--c:#999">✕ Cerrar actual</button>' : '');
     document.body.style.paddingTop = bar.offsetHeight + 'px';
+  }
+  el('patWarn').addEventListener('click', async e=>{
+    const action = e.target.dataset.w; if (!action) return;
+    const info = guardia[bedKey(state.cama)]; if (!info) return;
+    if (action === 'keep'){ state.keepDni = info.dni; saveState(); return; }
+    const oldName = state.nombre, oldDni = bedKey(state.dni);
+    if (!confirm(`Se borran el balance y los registros del historial de ${oldName} (también en la nube). No se puede deshacer. ¿Continuar?`)) return;
+    await purge(r => bedKey(r.dni || (r.snapshot && r.snapshot.dni)) === oldDni || (!!oldName && r.nombre === oldName));
+    curSlot().data = { cama: state.cama, nombre: info.nombre, dni: info.dni };
+    goTo(PS.active);
+  });
+  async function purge(isOld){
+    const list = loadHistorial(), old = list.filter(isOld), f = fb();
+    if (!old.length) return;
+    saveHistorial(list.filter(r=>!isOld(r)));
+    renderHistorial();
+    const ok = !!f && await Promise.race([
+      Promise.all(old.map(r=>f.deleteDoc(f.doc(f.historialCol, String(r.id))))).then(()=>true, ()=>false),
+      new Promise(res=>setTimeout(()=>res(false), 5000))
+    ]);
+    if (!ok) alert('No se pudo confirmar el borrado en la nube. Revise el historial cuando tenga conexión.');
+  }
+  const words = v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[a-z]{3,}/g) || [];
+  function isGone(r, pase){
+    const dni = bedKey(r.dni || (r.snapshot && r.snapshot.dni)), n = words(r.nombre);
+    if (!dni && !n.length) return false; // sin identificación: no se toca
+    if (dni && pase.dnis.has(dni)) return false;
+    return !(n.length && pase.heads.some(h=>h.includes(n[0])));
+  }
+  // Solo con datos confirmados por el servidor y un listado de camas verosímil
+  let cloudBeds = false, purging = false;
+  async function autoPurge(){
+    if (!cloudBeds || purging) return;
+    const beds = Object.values(guardia).filter(b=>b.nombre || b.dni);
+    if (beds.length < 5) return;
+    const pase = { heads: beds.map(b=>words(b.nombre)), dnis: new Set(beds.map(b=>bedKey(b.dni)).filter(Boolean)) };
+    const gone = r => isGone(r, pase);
+    const recs = loadHistorial().filter(gone);
+    const open = PS.list.filter(p=>p.id!==PS.active && p.data && gone(p.data));
+    if (!recs.length && !open.length) return;
+    purging = true;
+    const names = [...new Set(recs.concat(open.map(p=>p.data)).map(r=>`${r.cama||'—'} · ${r.nombre||r.dni}`))];
+    PS.list = PS.list.filter(p=>!open.includes(p));
+    saveState();
+    await purge(gone);
+    alert(`Se eliminaron datos de pacientes que ya no figuran en Guardias:\n${names.join('\n')}`);
+    purging = false;
   }
   function goTo(id){
     PS.active = id;
@@ -2890,7 +2941,8 @@
     state.collapsed[i] = !state.collapsed[i];
     recalcAll();
   });
-  window.bhSetGuardia = map=>{ guardia = map; fillFromGuardia(false); };
+  window.bhSetGuardia = (map, fromServer)=>{ guardia = map; cloudBeds = !!fromServer; fillFromGuardia(false); autoPurge(); };
+  window.bhAutoPurge = autoPurge;
   fillFromGuardia(false);
 
   window.attachBhFirestoreSync = attachFirestoreSync;
@@ -2930,8 +2982,8 @@ onAuthStateChanged(auth, (user)=>{
     if (typeof window.attachBhFirestoreSync === 'function') window.attachBhFirestoreSync();
     onSnapshot(window.__bhFirestore.camasCol, snap=>{
       const map = {};
-      snap.forEach(d=>{ const x = d.data(); map[d.id.replace(/\D/g,'')] = {nombre:x.nombre||x.paciente||'', dni:x.dni||''}; });
-      window.bhSetGuardia(map);
+      snap.forEach(d=>{ if (!/^C\d+$/i.test(d.id)) return; const x = d.data(); map[d.id.replace(/\D/g,'')] = {nombre:x.nombre||x.paciente||'', dni:x.dni||''}; });
+      window.bhSetGuardia(map, !snap.metadata.fromCache);
     }, err=> console.error('No se pudieron leer las camas de Guardias:', err));
   }
 });
