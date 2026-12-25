@@ -864,9 +864,10 @@
 #patNow{background:var(--pc);color:#fff;padding:6px 12px;font-weight:700;font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #patNow b{font-size:1.4rem;margin-right:8px}
 #patWarn{background:#FFE08A;color:#4a3000;padding:3px 12px;font-size:.8rem}
-#patTabs{display:flex;gap:6px;padding:6px 8px;overflow-x:auto}
+#patTabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px}
 #patTabs button{flex:none;border:2px solid var(--c);background:#fff;color:var(--c);border-radius:20px;padding:5px 12px;font-weight:700}
-#patTabs button.on{background:var(--c);color:#fff}
+#patTabs button{font-size:.85rem}
+#patTabs button.on{background:var(--c);color:#fff;font-size:1.7rem;font-weight:800;padding:8px 22px;border-radius:30px;box-shadow:0 0 0 3px #fff,0 0 0 6px var(--c);margin:3px 6px}
 .patient-card{border:3px solid var(--pc)!important}
 #quarters{border-left:5px solid var(--pc);padding-left:3px}
 .fold{margin-left:6px;background:#fff3;border:0;color:#fff;border-radius:8px;padding:6px 10px;font-weight:700}
@@ -2815,7 +2816,7 @@
     el('patWarn').textContent = differs ? `⚠ Guardias tiene otro DNI en esta cama: ${info.nombre}` : '';
     el('patTabs').innerHTML = PS.list.map(p=>{
       const d = p.data || {};
-      return `<button type="button" data-id="${p.id}" class="${p.id===PS.active?'on':''}" style="--c:${PCOLORS[p.color%PCOLORS.length]}">${escapeHtml(d.cama||'Nuevo')}</button>`;
+      return `<button type="button" data-id="${p.id}" class="${p.id===PS.active?'on':''}" style="--c:${PCOLORS[p.color%PCOLORS.length]}">${p.id===PS.active?'✔ ':''}${escapeHtml(d.cama||'Nuevo')}</button>`;
     }).join('') + '<button type="button" data-id="+" style="--c:#333">+ Paciente</button>' +
       (PS.list.length>1 ? '<button type="button" data-id="x" style="--c:#999">✕ Cerrar actual</button>' : '');
     document.body.style.paddingTop = bar.offsetHeight + 'px';
