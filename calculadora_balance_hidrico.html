@@ -860,9 +860,28 @@
     .bh-actual .bh-value{font-size:1.3rem;}
     .bh-row{gap:8px;}
   }
+#patBar{position:fixed;top:0;left:0;right:0;z-index:40;background:#fff;box-shadow:0 2px 8px #0003;border-bottom:5px solid var(--pc)}
+#patNow{background:var(--pc);color:#fff;padding:6px 12px;font-weight:700;font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#patNow b{font-size:1.4rem;margin-right:8px}
+#patWarn{background:#FFE08A;color:#4a3000;padding:3px 12px;font-size:.8rem}
+#patTabs{display:flex;gap:6px;padding:6px 8px;overflow-x:auto}
+#patTabs button{flex:none;border:2px solid var(--c);background:#fff;color:var(--c);border-radius:20px;padding:5px 12px;font-weight:700}
+#patTabs button.on{background:var(--c);color:#fff}
+.patient-card{border:3px solid var(--pc)!important}
+#quarters{border-left:5px solid var(--pc);padding-left:3px}
+.fold{margin-left:6px;background:#fff3;border:0;color:#fff;border-radius:8px;padding:6px 10px;font-weight:700}
+.panel-head{cursor:pointer}
+.sum{display:none;grid-template-columns:1fr 1fr;text-align:center;padding:8px}
+.sum small,.diu-acc small{display:block;font-size:.65rem;font-weight:700;text-transform:uppercase;opacity:.7}
+.sum b{font-size:1.45rem}
+.diu-acc{margin:6px 0;padding:8px;border:2px solid #1C7ED6;border-radius:10px;background:#E7F1FC;color:#0B4F8C;text-align:center}
+.diu-acc b{font-size:1.9rem;line-height:1.2}
+.panel.collapsed>.panel-body,.panel.collapsed>.panel-foot,.panel.collapsed>.lock-note{display:none!important}
+.panel.collapsed>.sum{display:grid}
 </style>
 </head>
 <body>
+<div id="patBar"><div id="patNow"></div><div id="patWarn" hidden></div><div id="patTabs"></div></div>
 <div class="wrap">
   <div class="page-head">
     <div>
@@ -903,8 +922,9 @@
         </div>
         <div class="field field-cama">
           <label for="cama">Cama</label>
-          <input type="text" id="cama" placeholder="132">
+          <input type="text" id="cama" inputmode="numeric" placeholder="132">
         </div>
+        <div class="field field-dni"><label for="dni">DNI</label><input type="text" id="dni" inputmode="numeric"></div>
         <div class="field field-peso">
           <label for="peso">Peso (kg)</label>
           <input type="number" id="peso" value="60" min="1" step="1">
@@ -1112,10 +1132,12 @@
   const state = {
     nombre: '',
     cama: '',
+    dni: '',
+    collapsed: [],
     peso: 60,
     phpSegments: [ { id:'php1', rate:21, desde:0 } ],
     atbEnabled: false,
-    atbList: [ { id:'atb1', nombre:'', freq:'12', startHour:0, dilucion:ATB_DOSE_DEFAULT } ],
+    atbList: [ { id:'atb1', nombre:'', freq:'12', startHour:8, dilucion:ATB_DOSE_DEFAULT } ],
     atbStartHour: 6,
     enteralRate: 0,
     aguaLibreRate: 0,
@@ -1166,12 +1188,12 @@
         id: (a && a.id) ? String(a.id) : ('atb'+(idx+1)),
         nombre: (a && typeof a.nombre === 'string') ? a.nombre : '',
         freq: (a && validFreq.includes(String(a.freq))) ? String(a.freq) : '12',
-        startHour: (a && a.startHour!==undefined) ? (((Number(a.startHour)||0)%24+24)%24) : 0,
+        startHour: 8,
         dilucion: (a && Number(a.dilucion) > 0) ? Number(a.dilucion) : ATB_DOSE_DEFAULT
       }));
     }
     if (obj.atbFreq){
-      return [{ id:'atb1', nombre:'', freq:String(obj.atbFreq), startHour: Number(obj.atbStartHour)||0, dilucion: ATB_DOSE_DEFAULT }];
+      return [{ id:'atb1', nombre:'', freq:String(obj.atbFreq), startHour: 8, dilucion: ATB_DOSE_DEFAULT }];
     }
     return null;
   }
@@ -1216,8 +1238,27 @@
       return JSON.parse(raw);
     }catch(e){ return null; }
   }
+  const PATS_KEY = 'bh_calc_pacientes_v1';
+  const PCOLORS = ['#AD1457','#6A1B9A','#00796B','#795548','#C62828','#827717','#3949AB','#455A64'];
+  let PS = null;
+  try{ PS = JSON.parse(localStorage.getItem(PATS_KEY)); }catch(e){}
+  if (!PS || !PS.list || !PS.list.length) PS = { active:'p1', list:[{id:'p1', color:0, data:null}] };
+  const curSlot = ()=> PS.list.find(p=>p.id===PS.active) || PS.list[0];
+  const el = id=>document.getElementById(id);
+  const bedKey = v=>String(v||'').replace(/\D/g,'');
+  let guardia = {};
+  try{
+    const g = JSON.parse(localStorage.getItem('guardia_data_v2'));
+    Object.entries((g && g.camas) || {}).forEach(([n,c])=> guardia[n] = {nombre:c.paciente||'', dni:c.dni||''});
+  }catch(e){}
+
   function saveState(){
-    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }catch(e){}
+    curSlot().data = state;
+    try{
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(PATS_KEY, JSON.stringify(PS));
+    }catch(e){}
+    renderBar();
   }
   function loadHistorial(){
     try{ return JSON.parse(localStorage.getItem(HISTORY_KEY)) || []; }catch(e){ return []; }
@@ -1236,6 +1277,7 @@
       ts: data.ts || new Date().toISOString(),
       nombre: data.nombre || '',
       cama: data.cama || '',
+      dni: data.dni || '',
       peso: (data.peso===undefined || data.peso===null) ? null : data.peso,
       bhSigned: data.bhSigned || '',
       reportText: data.reportText || '',
@@ -1246,7 +1288,7 @@
     const f = fb();
     if (!f) return;
     const payload = {
-      ts: rec.ts, nombre: rec.nombre||'', cama: rec.cama||'',
+      ts: rec.ts, nombre: rec.nombre||'', cama: rec.cama||'', dni: rec.dni||'',
       peso: (rec.peso===undefined || rec.peso===null) ? null : rec.peso,
       bhSigned: rec.bhSigned||'', reportText: rec.reportText||'', snapshot: rec.snapshot||{},
       expiraEn: f.Timestamp.fromMillis(Date.now() + HISTORIAL_DIAS*24*60*60*1000)
@@ -1287,6 +1329,9 @@
     if (typeof saved.cama === 'string') state.cama = saved.cama;
     if (typeof saved.nombre === 'string') state.nombre = saved.nombre;
     if (saved.peso) state.peso = saved.peso;
+    state.dni = saved.dni || '';
+    state.collapsed = saved.collapsed || [];
+    if (saved.baseline) state.baseline = saved.baseline;
     const migratedPhp = migratePhpFrom(saved);
     if (migratedPhp) state.phpSegments = migratedPhp;
     if (saved.atbStartHour !== undefined) state.atbStartHour = Math.round(Number(saved.atbStartHour) || 0) % 24;
@@ -1574,7 +1619,9 @@
     confirmLabel.className = 'confirm';
     confirmLabel.innerHTML = `<input type="checkbox" data-role="confirm" data-q="${qIndex}"> Confirmar bloque`;
     head.appendChild(confirmLabel);
+    head.insertAdjacentHTML('beforeend','<button type="button" class="fold" aria-label="Contraer o desplegar">▲</button>');
     panel.appendChild(head);
+    panel.insertAdjacentHTML('beforeend','<div class="sum"></div>');
 
     const lockNote = document.createElement('div');
     lockNote.className = 'lock-note';
@@ -1661,6 +1708,10 @@
       if (f.type==='input') egrRowsWrap.appendChild(buildBreakdownRow(f));
     });
     colEgr.appendChild(egrRowsWrap);
+    const diuAcc = document.createElement('div');
+    diuAcc.className = 'diu-acc';
+    const diuBd = egrRowsWrap.querySelector('[data-breakdown-key="diuresis"]');
+    if (diuBd) diuBd.after(diuAcc); else egrRowsWrap.prepend(diuAcc);
     colEgr.appendChild(buildAddControl('egr'));
     const egrTotal = document.createElement('div');
     egrTotal.className = 'col-total egr';
@@ -1993,6 +2044,12 @@
       if (atbGroupWrapEl) atbGroupWrapEl.style.display = state.atbEnabled ? '' : 'none';
       const q = computeQuarter(i);
       const block = state.blocks[i];
+      const folded = !!(state.collapsed && state.collapsed[i]);
+      panel.classList.toggle('collapsed', folded);
+      panel.querySelector('.fold').textContent = folded ? '▼' : '▲';
+      panel.querySelector('.diu-acc').innerHTML = `<small>Diuresis acumulada ${q.hour} h</small><b>${fmt(q.diuresis)} ml</b>`;
+      const pending = !q.locked && !block.confirmed ? ' (sin confirmar)' : '';
+      panel.querySelector('.sum').innerHTML = `<div><small>BH acumulado${pending}</small><b>${signed(q.bh)} ml</b></div><div><small>Diuresis acumulada</small><b style="color:#0B4F8C">${fmt(q.diuresis)} ml</b></div>`;
       const hourLabel = panel.querySelector('[data-role="hourLabel"]');
       if (hourLabel) hourLabel.textContent = `${HOURS[i]} hs (${hourRanges[i]})`;
 
@@ -2336,7 +2393,7 @@
   });
   document.getElementById('addAtbBtn').addEventListener('click', ()=>{
     const id = newAtbId();
-    state.atbList.push({ id, nombre:'', freq:'12', startHour:0, dilucion:ATB_DOSE_DEFAULT });
+    state.atbList.push({ id, nombre:'', freq:'12', startHour:8, dilucion:ATB_DOSE_DEFAULT });
     applyAtbDefaultsForId(id);
     atbExpanded.add(id);
     renderAtbConfig();
@@ -2569,10 +2626,12 @@
     }
     state.nombre = '';
     state.cama = '';
+    state.dni = '';
+    state.collapsed = [];
     state.peso = 60;
     state.phpSegments = [ { id:'php1', rate:21, desde:0 } ];
     state.atbEnabled = false;
-    state.atbList = [ { id:'atb1', nombre:'', freq:'12', startHour:0, dilucion:ATB_DOSE_DEFAULT } ];
+    state.atbList = [ { id:'atb1', nombre:'', freq:'12', startHour:8, dilucion:ATB_DOSE_DEFAULT } ];
     state.atbStartHour = 6;
     state.enteralRate = 0;
     state.aguaLibreRate = 0;
@@ -2697,6 +2756,7 @@
       ts: new Date().toISOString(),
       nombre: state.nombre || '',
       cama: state.cama || '',
+      dni: state.dni || '',
       peso: state.peso,
       bhSigned: signed(q.bh),
       reportText: document.getElementById('reportText').textContent,
@@ -2728,6 +2788,7 @@
   function syncFormFromState(){
     document.getElementById('nombrePaciente').value = state.nombre || '';
     document.getElementById('cama').value = state.cama || '';
+    document.getElementById('dni').value = state.dni || '';
     document.getElementById('peso').value = state.peso;
     document.getElementById('atbEnabledCb').checked = !!state.atbEnabled;
     document.getElementById('atbStartHour').value = state.atbStartHour;
@@ -2741,6 +2802,88 @@
   syncFormFromState();
   renderHistorial();
   recalcAll();
+
+  // ---- Pacientes abiertos y datos desde Guardias ----
+  function renderBar(){
+    const bar = el('patBar'); if (!bar) return;
+    const color = PCOLORS[curSlot().color % PCOLORS.length];
+    document.documentElement.style.setProperty('--pc', color);
+    el('patNow').innerHTML = `<b>CAMA ${escapeHtml(state.cama||'—')}</b>${escapeHtml(state.nombre||'sin nombre')}`;
+    const info = guardia[bedKey(state.cama)];
+    const differs = info && state.dni && info.dni && bedKey(info.dni) !== bedKey(state.dni);
+    el('patWarn').hidden = !differs;
+    el('patWarn').textContent = differs ? `⚠ Guardias tiene otro DNI en esta cama: ${info.nombre}` : '';
+    el('patTabs').innerHTML = PS.list.map(p=>{
+      const d = p.data || {};
+      return `<button type="button" data-id="${p.id}" class="${p.id===PS.active?'on':''}" style="--c:${PCOLORS[p.color%PCOLORS.length]}">${escapeHtml(d.cama||'Nuevo')}</button>`;
+    }).join('') + '<button type="button" data-id="+" style="--c:#333">+ Paciente</button>' +
+      (PS.list.length>1 ? '<button type="button" data-id="x" style="--c:#999">✕ Cerrar actual</button>' : '');
+    document.body.style.paddingTop = bar.offsetHeight + 'px';
+  }
+  function goTo(id){
+    PS.active = id;
+    const data = curSlot().data;
+    if (data) localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    else localStorage.removeItem(STORAGE_KEY);
+    localStorage.setItem(PATS_KEY, JSON.stringify(PS));
+    location.reload();
+  }
+  function addPatient(cama){
+    const used = PS.list.map(p=>p.color);
+    let color = 0; while (used.includes(color)) color++;
+    const id = 'p' + Date.now();
+    PS.list.push({id, color, data: cama ? {cama} : null});
+    goTo(id);
+  }
+  el('patTabs').addEventListener('click', e=>{
+    const b = e.target.closest('button'); if (!b) return;
+    const id = b.dataset.id;
+    if (id === '+') addPatient('');
+    else if (id === 'x'){
+      if (!confirm(`¿Cerrar el balance de la cama ${state.cama||'sin número'}? Si no lo guardaste en el historial, se pierde.`)) return;
+      PS.list = PS.list.filter(p=>p.id !== PS.active);
+      goTo(PS.list[0].id);
+    } else if (id !== PS.active) goTo(id);
+  });
+
+  function fillFromGuardia(force){
+    const info = guardia[bedKey(state.cama)] || (force ? {nombre:'', dni:''} : null);
+    if (!info || (!force && state.nombre)) { renderBar(); return; }
+    state.nombre = info.nombre; state.dni = info.dni;
+    el('nombrePaciente').value = state.nombre;
+    el('dni').value = state.dni;
+    recalcAll();
+  }
+  let prevBed = state.cama;
+  el('cama').addEventListener('focus', ()=>{ prevBed = state.cama; });
+  el('cama').addEventListener('change', e=>{
+    const bed = e.target.value.trim();
+    state.cama = bed;
+    if (prevBed && bedKey(prevBed) !== bedKey(bed)){
+      const other = PS.list.find(p=>p.id!==PS.active && p.data && bedKey(p.data.cama)===bedKey(bed));
+      if (other || confirm(`¿Abrir un balance NUEVO para la cama ${bed}?\n\nAceptar: paciente nuevo (se conserva el de la cama ${prevBed}).\nCancelar: solo corregir el número de cama.`)){
+        state.cama = prevBed; e.target.value = prevBed; saveState();
+        if (other) goTo(other.id); else addPatient(bed);
+        return;
+      }
+    }
+    fillFromGuardia(!!prevBed || !!guardia[bedKey(bed)]);
+    prevBed = bed;
+    saveState();
+  });
+  ['nombrePaciente','dni'].forEach(id=> el(id).addEventListener('input', e=>{
+    state[id==='dni'?'dni':'nombre'] = e.target.value; saveState();
+  }));
+  quartersEl.addEventListener('click', e=>{
+    const head = e.target.closest('.panel-head');
+    if (!head || e.target.closest('.confirm')) return;
+    const i = Number(head.parentElement.dataset.q);
+    state.collapsed = state.collapsed || [];
+    state.collapsed[i] = !state.collapsed[i];
+    recalcAll();
+  });
+  window.bhSetGuardia = map=>{ guardia = map; fillFromGuardia(false); };
+  fillFromGuardia(false);
 
   window.attachBhFirestoreSync = attachFirestoreSync;
 })();
@@ -2769,16 +2912,22 @@ const db = getFirestore(app);
 window.__bhFirestore = {
   ready: false,
   doc, setDoc, deleteDoc, onSnapshot, Timestamp,
-  historialCol: collection(db, 'balance_historial')
+  historialCol: collection(db, 'balance_historial'),
+  camasCol: collection(db, 'pacientes')
 };
 
 onAuthStateChanged(auth, (user)=>{
   if (user && !window.__bhFirestore.ready){
     window.__bhFirestore.ready = true;
     if (typeof window.attachBhFirestoreSync === 'function') window.attachBhFirestoreSync();
+    onSnapshot(window.__bhFirestore.camasCol, snap=>{
+      const map = {};
+      snap.forEach(d=>{ const x = d.data(); map[d.id.replace(/\D/g,'')] = {nombre:x.nombre||x.paciente||'', dni:x.dni||''}; });
+      window.bhSetGuardia(map);
+    }, err=> console.error('No se pudieron leer las camas de Guardias:', err));
   }
 });
-signInAnonymously(auth).catch(err=>{
+auth.authStateReady().then(()=> auth.currentUser || signInAnonymously(auth)).catch(err=>{
   console.error('No se pudo iniciar sesión anónima en Firebase — el historial de balance hídrico sigue funcionando solo en este dispositivo.', err);
 });
 </script>
