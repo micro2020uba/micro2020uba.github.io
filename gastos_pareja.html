@@ -61,6 +61,23 @@ button,input{font:inherit;color:inherit}
 .row.paid .n{cursor:pointer}
 .row.paid:not(.open){display:block;padding:6px 0}
 .row.paid:not(.open)>:not(.n){display:none}
+.food{grid-column:1/-1;border:2px solid var(--line);border-radius:12px;padding:10px 12px}
+.food ul{list-style:none;margin:0 0 8px;padding:0}
+.food li{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--line)}
+.food li span{flex:1;min-width:0;color:var(--mute);font-size:.9rem;overflow-wrap:anywhere}
+.food li b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.food .alta{display:flex;flex-wrap:wrap;gap:8px}
+.food .alta .amt{flex:1 1 130px}
+.food .alta .det{flex:2 1 140px;min-width:0;border:2px solid var(--line);background:var(--card);border-radius:10px;padding:8px 10px}
+.food .alta .btn{flex:1 0 auto}
+.food li input{width:24px;height:24px;accent-color:var(--ok);flex:none}
+.food li.ok span,.food li.ok b{text-decoration:line-through;color:var(--mute);font-weight:500}
+.food .pagadas{width:100%;display:flex;justify-content:space-between;gap:8px;background:none;border:none;border-bottom:1px solid var(--line);color:var(--ok);font-weight:700;padding:8px 0;cursor:pointer}
+.food ul:empty{display:none}
+.food .mes{color:var(--mute);font-size:.85rem;margin:8px 0 0}
+.falta{padding-top:8px;font-weight:800;color:var(--warn)}
+.falta .big{color:var(--warn)}
+.suma{border-radius:10px;padding:8px;text-align:right;font-weight:800;font-size:1.1rem;white-space:nowrap}
 .amt{position:relative}
 .amt span{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--mute);pointer-events:none}
 .amt input{width:100%;border:2px solid var(--line);background:var(--card);border-radius:10px;padding:8px 8px 8px 24px;text-align:right;font-weight:700;font-size:1.1rem;font-variant-numeric:tabular-nums;letter-spacing:.02em}
@@ -110,6 +127,8 @@ th:first-child,td:first-child{text-align:left}
   html{font-size:17px}
   .head{display:none}
   .row{grid-template-columns:1fr 1fr;grid-template-areas:"n x" "m m" "a b";row-gap:8px}
+  .row.comida{grid-template-areas:"n x" "m m" "f f" "a b"}
+  .row .food{grid-area:f}
   .row .n{grid-area:n} .row .amt{grid-area:m} .row .del{grid-area:x;justify-self:end}
   .row .sa{grid-area:a;text-align:left} .row .sb{grid-area:b;text-align:left}
   .row .big::before{content:attr(data-who);display:block;font-size:.75rem;font-weight:500;color:var(--mute)}
@@ -165,12 +184,13 @@ th:first-child,td:first-child{text-align:left}
         <h2>2. Gastos del mes</h2>
         <div class="grid head"><div>Gasto</div><div class="ht">Importe total</div><div class="ha" id="hA"></div><div class="hb" id="hB"></div><div></div></div>
         <div id="rows"></div>
-        <div class="grid total"><div>Total</div><div class="big" id="tTot"></div><div class="big sa" id="tA" data-who=""></div><div class="big sb" id="tB" data-who=""></div><div></div></div>
+        <div class="grid total"><div>Total del mes</div><div class="big" id="tTot"></div><div class="big sa" id="tA" data-who=""></div><div class="big sb" id="tB" data-who=""></div><div></div></div>
+        <div class="grid total falta"><div>Falta pagar</div><div class="big" id="fTot"></div><div class="big sa" id="fA" data-who=""></div><div class="big sb" id="fB" data-who=""></div><div></div></div>
         <div class="add">
           <input id="newName" placeholder="Agregar otro gasto (ej: Celular)" maxlength="30" aria-label="Nombre del nuevo gasto">
           <button class="btn" id="addBtn" type="button">Agregar</button>
         </div>
-        <p class="hint">Tildá cada gasto cuando ya lo pagaron.</p>
+        <p class="hint">Tildá cada gasto cuando ya lo pagaron. En Comida se tilda cada compra.</p>
       </div>
 
       <div class="card">
@@ -257,6 +277,12 @@ let goal = {amount:10000000, end:"2027-08", base:0};
 let names = ["Dai","Santy"], months = {}, timers = {}, deferRender = false, pushed = false;
 const LS = "gp.local.v1";
 const abiertos = new Set();             // gastos pagados que están desplegados
+const esComida = e => e.name.trim().toLowerCase()==="comida";   // este gasto se carga compra por compra
+let draft = {key:"", amt:0, note:""};   // compra a medio escribir
+// si ya había un total cargado a mano, pasa a ser la primera compra
+const compras = e => (e.items || (e.amount ? [{id:"previo", amount:e.amount, note:"Cargado antes", date:""}] : []))
+  .map(c=>c.paid===undefined ? Object.assign({}, c, {paid:!!e.paid}) : c);
+const pendiente = e => esComida(e) ? r2(compras(e).reduce((t,c)=>t+(c.paid?0:c.amount),0)) : (e.paid?0:e.amount);
 try{ const L = JSON.parse(localStorage.getItem(LS)||"null"); if(L){ months = L.months||{}; if(L.goal) goal = Object.assign({}, goal, L.goal); } }catch(e){}
 function persist(){ try{ localStorage.setItem(LS, JSON.stringify({months, goal})); }catch(e){} }
 function problem(err){
@@ -357,7 +383,7 @@ function render(){
   const box = $("rows"); box.innerHTML = "";
   m.exp.forEach((e,i)=>{
     const r = document.createElement("div");
-    r.className = "grid row"+(e.paid?" paid":"");
+    r.className = "grid row"+(e.paid&&!esComida(e)?" paid":"")+(esComida(e)?" comida":"");
     r.innerHTML = `<div class="n"><input type="checkbox" ${e.paid?"checked":""}><span></span><b class="res"></b><button type="button" class="tog"></button></div>
       <div class="amt"><span>$</span><input inputmode="decimal" placeholder="0"></div>
       <div class="big sa"></div><div class="big sb"></div>
@@ -375,9 +401,10 @@ function render(){
     const setOpen = open=>{ open ? abiertos.add(key) : abiertos.delete(key); r.classList.toggle("open",open);
       tog.textContent = open?"▴":"▾"; tog.setAttribute("aria-expanded",open); tog.setAttribute("aria-label",(open?"Contraer ":"Ver detalle de ")+e.name); };
     setOpen(e.paid && abiertos.has(key));
-    r.querySelector(".n input").addEventListener("change", ev=>{ e.paid=ev.target.checked; r.classList.toggle("paid",e.paid); setOpen(false); saveMonth(cur); });
+    r.querySelector(".n input").addEventListener("change", ev=>{ e.paid=ev.target.checked; r.classList.toggle("paid",e.paid); setOpen(false); saveMonth(cur); updateTotals(); });
     r.querySelector(".n").addEventListener("click", ev=>{ if(e.paid && ev.target.tagName!=="INPUT") setOpen(!r.classList.contains("open")); });
     r.querySelector(".del").addEventListener("click", ()=>{ if(confirm(`¿Quitar "${e.name}" de este mes?`)){ m.exp.splice(i,1); saveMonth(cur); render(); }});
+    if(esComida(e)) armarComida(r, e);
     box.appendChild(r);
   });
   if(!m.exp.length) box.innerHTML = '<div class="empty">No hay gastos. Agregá el primero abajo.</div>';
@@ -385,6 +412,63 @@ function render(){
   $("goalEnd").value = goal.end; $("varios").value = showNum(m.varios); $("realSaved").value = showNum(m.saved);
   renderChips();
   updateTotals();
+}
+
+function armarComida(r, e){
+  const k = cur, name = e.name, key = k+"|"+name, verKey = key+"|pagadas";
+  r.querySelector(".n input").remove();
+  if(draft.key!==key) draft = {key, amt:0, note:""};
+  const total = document.createElement("div"); total.className = "amt suma";
+  r.querySelector(".amt").replaceWith(total);
+  const f = document.createElement("div"); f.className = "food";
+  f.innerHTML = `<ul class="pend"></ul><button type="button" class="pagadas"></button><ul class="hechas"></ul><div class="alta">
+    <div class="amt"><span>$</span><input class="monto" inputmode="decimal" placeholder="Importe" aria-label="Importe de la nueva compra"></div>
+    <input class="det" maxlength="40" placeholder="Detalle" aria-label="Detalle de la compra">
+    <button type="button" class="btn">Sumar</button></div><p class="mes"></p>`;
+  // se busca el gasto en el momento: la otra persona pudo haber sincronizado cambios
+  const cambiar = fn => {
+    const x = getMonth(k).exp.find(y=>y.name===name); if(!x) return;
+    x.items = fn(compras(x).slice());
+    x.paid = false;
+    x.amount = r2(x.items.reduce((t,c)=>t+c.amount,0));
+    saveMonth(k); render();
+  };
+  compras(e).forEach(c=>{
+    const li = document.createElement("li");
+    li.className = c.paid?"ok":"";
+    li.innerHTML = '<input type="checkbox"><span></span><b></b><button type="button" class="del" title="Quitar compra">✕</button>';
+    li.querySelector("span").textContent = [c.date, c.note].filter(Boolean).join(" · ") || "Compra";
+    li.querySelector("b").textContent = money(c.amount);
+    const del = li.querySelector("button"); del.setAttribute("aria-label","Quitar compra de "+money(c.amount));
+    del.onclick = ()=>{ if(confirm(`¿Quitar la compra de ${money(c.amount)}?`)) cambiar(l=>l.filter(y=>y.id!==c.id)); };
+    const chk = li.querySelector("input"); chk.checked = c.paid; chk.setAttribute("aria-label","Pagada la compra de "+money(c.amount));
+    chk.onchange = ()=>cambiar(l=>l.map(y=>y.id===c.id ? Object.assign({}, y, {paid:chk.checked}) : y));
+    f.querySelector(c.paid?".hechas":".pend").appendChild(li);
+  });
+  const hechas = compras(e).filter(c=>c.paid), ver = f.querySelector(".pagadas"), lista = f.querySelector(".hechas");
+  ver.hidden = !hechas.length;
+  const pintar = ()=>{ const abierta = abiertos.has(verKey); lista.hidden = !abierta; ver.setAttribute("aria-expanded",abierta);
+    ver.innerHTML = "<span></span><span></span>";
+    ver.firstChild.textContent = "✓ "+hechas.length+(hechas.length===1?" pagada":" pagadas")+(abierta?" ▴":" ▾");
+    ver.lastChild.textContent = money(hechas.reduce((t,c)=>t+c.amount,0)); };
+  ver.onclick = ()=>{ abiertos.has(verKey) ? abiertos.delete(verKey) : abiertos.add(verKey); pintar(); };
+  pintar();
+  f.querySelector(".mes").textContent = "Total comprado en el mes: "+money(e.amount);
+  const monto = f.querySelector(".monto"), det = f.querySelector(".det");
+  monto.value = showNum(draft.amt); det.value = draft.note;
+  bindMoney(monto, v=>{ draft.amt=v; });
+  det.addEventListener("input", ()=>{ draft.note=det.value; });
+  const sumar = ()=>{
+    if(!draft.amt){ monto.focus(); return; }
+    const d = new Date(), c = {id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), amount:draft.amt, note:draft.note.trim(),
+      paid:false,
+      date:String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0")};
+    draft = {key, amt:0, note:""};
+    cambiar(l=>l.concat(c));
+  };
+  f.querySelector(".btn").onclick = sumar;
+  [monto, det].forEach(i=>i.addEventListener("keydown", ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); sumar(); }}));
+  r.appendChild(f);
 }
 
 function renderChips(){
@@ -398,15 +482,19 @@ function renderChips(){
 }
 function updateTotals(){
   const m = getMonth(cur), {pa} = split(m), rows = $("rows").querySelectorAll(".row");
-  let tot=0,tA=0,tB=0;
+  let tot=0,tA=0,tB=0, falta=0,fA=0,fB=0;
   m.exp.forEach((e,i)=>{
     const [a,b]=shares(e.amount,pa); tot+=e.amount; tA+=a; tB+=b;
+    const pend=pendiente(e), [pA,pB]=shares(pend,pa); falta+=pend; fA+=pA; fB+=pB;
     if(rows[i]){ rows[i].querySelector(".res").textContent=money(e.amount);
+      const suma=rows[i].querySelector(".suma"); if(suma) suma.textContent="Pendiente: "+money(pend);
       const sa=rows[i].querySelector(".sa"), sb=rows[i].querySelector(".sb");
-      sa.textContent=money(a); sb.textContent=money(b); sa.dataset.who=names[0]; sb.dataset.who=names[1]; }
+      sa.textContent=money(esComida(e)?pA:a); sb.textContent=money(esComida(e)?pB:b); sa.dataset.who=names[0]; sb.dataset.who=names[1]; }
   });
   $("tTot").textContent=money(tot); $("tA").textContent=money(tA); $("tB").textContent=money(tB);
   $("tA").dataset.who=names[0]; $("tB").dataset.who=names[1];
+  $("fTot").textContent=money(falta); $("fA").textContent=money(fA); $("fB").textContent=money(fB);
+  $("fA").dataset.who=names[0]; $("fB").dataset.who=names[1];
   $("sA").textContent=names[0]+" paga"; $("sB").textContent=names[1]+" paga";
   $("sAv").textContent=money(tA); $("sBv").textContent=money(tB);
   const pct=getPct(m), rem=[m.incA-tA, m.incB-tB];
