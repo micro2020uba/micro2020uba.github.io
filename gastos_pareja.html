@@ -77,6 +77,13 @@ button,input{font:inherit;color:inherit}
 .food .mes{color:var(--mute);font-size:.85rem;margin:8px 0 0}
 .falta{padding-top:8px;font-weight:800;color:var(--warn)}
 .falta .big{color:var(--warn)}
+.food .quien{border:none;border-radius:999px;padding:4px 10px;font-size:.8rem;font-weight:700;cursor:pointer;background:var(--line);white-space:nowrap}
+.food .quien.a{background:var(--a-soft);color:var(--a)} .food .quien.b{background:var(--b-soft);color:var(--b)}
+.food .alta .btn.pa{background:var(--a)}
+.food .alta .btn.pb{background:var(--b)}
+.food .cuenta{margin-top:10px;font-size:.9rem;color:var(--mute)}
+.food .cuenta strong{display:block;font-size:1.1rem;color:var(--ink);margin-top:6px}
+.food .cuenta .btn{width:100%;margin-top:8px}
 .suma{border-radius:10px;padding:8px;text-align:right;font-weight:800;font-size:1.1rem;white-space:nowrap}
 .amt{position:relative}
 .amt span{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--mute);pointer-events:none}
@@ -190,7 +197,7 @@ th:first-child,td:first-child{text-align:left}
           <input id="newName" placeholder="Agregar otro gasto (ej: Celular)" maxlength="30" aria-label="Nombre del nuevo gasto">
           <button class="btn" id="addBtn" type="button">Agregar</button>
         </div>
-        <p class="hint">Tildá cada gasto cuando ya lo pagaron. En Comida se tilda cada compra.</p>
+        <p class="hint">Tildá cada gasto cuando ya lo pagaron. En Comida se tilda cada compra cuando ya arreglaron las cuentas entre ustedes.</p>
       </div>
 
       <div class="card">
@@ -414,6 +421,33 @@ function render(){
   updateTotals();
 }
 
+// compras sin saldar: cuánto adelantó cada uno y cuánto le correspondía
+function cuentaComida(e, pa){
+  const open = compras(e).filter(c=>!c.paid), sum = l=>r2(l.reduce((t,c)=>t+c.amount,0));
+  const total = sum(open.filter(c=>c.by)), pagoA = sum(open.filter(c=>c.by==="a")), pagoB = r2(total-pagoA);
+  const [leTocaA, leTocaB] = shares(total,pa);
+  return {total, pagoA, pagoB, leTocaA, leTocaB, debeA:r2(leTocaA-pagoA), sinAsignar:sum(open.filter(c=>!c.by))};
+}
+function pintarCuenta(box, e, pa){
+  const c = cuentaComida(e, pa), k = cur, name = e.name;
+  box.innerHTML = "";
+  const linea = (tag,t)=>{ const el=document.createElement(tag); el.textContent=t; box.appendChild(el); return el; };
+  if(c.total){
+    linea("div", `${names[0]} pagó ${money(c.pagoA)} y le corresponden ${money(c.leTocaA)}.`);
+    linea("div", `${names[1]} pagó ${money(c.pagoB)} y le corresponden ${money(c.leTocaB)}.`);
+    linea("strong", c.debeA>0 ? `${names[0]} le pasa ${money(c.debeA)} a ${names[1]}`
+      : c.debeA<0 ? `${names[1]} le pasa ${money(-c.debeA)} a ${names[0]}` : "Están a mano");
+    const b = linea("button", "Marcar todo como saldado"); b.type="button"; b.className="btn alt";
+    b.onclick = ()=>{
+      if(!confirm("¿Ya arreglaron las cuentas? Se marcan como saldadas las compras que tienen quién pagó.")) return;
+      const x = getMonth(k).exp.find(y=>y.name===name); if(!x) return;
+      x.items = compras(x).map(y=>y.by ? Object.assign({}, y, {paid:true}) : y); x.paid = false;
+      saveMonth(k); render();
+    };
+  }
+  if(c.sinAsignar) linea("div", `Hay ${money(c.sinAsignar)} sin indicar quién pagó: tocá "¿Quién?".`);
+}
+
 function armarComida(r, e){
   const k = cur, name = e.name, key = k+"|"+name, verKey = key+"|pagadas";
   r.querySelector(".n input").remove();
@@ -424,7 +458,7 @@ function armarComida(r, e){
   f.innerHTML = `<ul class="pend"></ul><button type="button" class="pagadas"></button><ul class="hechas"></ul><div class="alta">
     <div class="amt"><span>$</span><input class="monto" inputmode="decimal" placeholder="Importe" aria-label="Importe de la nueva compra"></div>
     <input class="det" maxlength="40" placeholder="Detalle" aria-label="Detalle de la compra">
-    <button type="button" class="btn">Sumar</button></div><p class="mes"></p>`;
+    <button type="button" class="btn pa"></button><button type="button" class="btn pb"></button></div><div class="cuenta"></div><p class="mes"></p>`;
   // se busca el gasto en el momento: la otra persona pudo haber sincronizado cambios
   const cambiar = fn => {
     const x = getMonth(k).exp.find(y=>y.name===name); if(!x) return;
@@ -436,12 +470,16 @@ function armarComida(r, e){
   compras(e).forEach(c=>{
     const li = document.createElement("li");
     li.className = c.paid?"ok":"";
-    li.innerHTML = '<input type="checkbox"><span></span><b></b><button type="button" class="del" title="Quitar compra">✕</button>';
+    li.innerHTML = '<input type="checkbox"><span></span><button type="button" class="quien"></button><b></b><button type="button" class="del" title="Quitar compra">✕</button>';
     li.querySelector("span").textContent = [c.date, c.note].filter(Boolean).join(" · ") || "Compra";
     li.querySelector("b").textContent = money(c.amount);
     const del = li.querySelector("button"); del.setAttribute("aria-label","Quitar compra de "+money(c.amount));
     del.onclick = ()=>{ if(confirm(`¿Quitar la compra de ${money(c.amount)}?`)) cambiar(l=>l.filter(y=>y.id!==c.id)); };
-    const chk = li.querySelector("input"); chk.checked = c.paid; chk.setAttribute("aria-label","Pagada la compra de "+money(c.amount));
+    const q = li.querySelector(".quien");
+    q.className = "quien "+(c.by||""); q.textContent = c.by ? names[c.by==="a"?0:1] : "¿Quién?";
+    q.setAttribute("aria-label", c.by ? "Pagó "+q.textContent+". Tocar para cambiar" : "Indicar quién pagó");
+    q.onclick = ()=>cambiar(l=>l.map(y=>y.id===c.id ? Object.assign({}, y, {by:c.by==="a"?"b":"a"}) : y));
+    const chk = li.querySelector("input"); chk.checked = c.paid; chk.setAttribute("aria-label","Saldada la compra de "+money(c.amount));
     chk.onchange = ()=>cambiar(l=>l.map(y=>y.id===c.id ? Object.assign({}, y, {paid:chk.checked}) : y));
     f.querySelector(c.paid?".hechas":".pend").appendChild(li);
   });
@@ -449,7 +487,7 @@ function armarComida(r, e){
   ver.hidden = !hechas.length;
   const pintar = ()=>{ const abierta = abiertos.has(verKey); lista.hidden = !abierta; ver.setAttribute("aria-expanded",abierta);
     ver.innerHTML = "<span></span><span></span>";
-    ver.firstChild.textContent = "✓ "+hechas.length+(hechas.length===1?" pagada":" pagadas")+(abierta?" ▴":" ▾");
+    ver.firstChild.textContent = "✓ "+hechas.length+(hechas.length===1?" saldada":" saldadas")+(abierta?" ▴":" ▾");
     ver.lastChild.textContent = money(hechas.reduce((t,c)=>t+c.amount,0)); };
   ver.onclick = ()=>{ abiertos.has(verKey) ? abiertos.delete(verKey) : abiertos.add(verKey); pintar(); };
   pintar();
@@ -458,16 +496,15 @@ function armarComida(r, e){
   monto.value = showNum(draft.amt); det.value = draft.note;
   bindMoney(monto, v=>{ draft.amt=v; });
   det.addEventListener("input", ()=>{ draft.note=det.value; });
-  const sumar = ()=>{
+  const sumar = by=>{
     if(!draft.amt){ monto.focus(); return; }
-    const d = new Date(), c = {id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), amount:draft.amt, note:draft.note.trim(),
-      paid:false,
+    const d = new Date(), c = {id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), amount:draft.amt, note:draft.note.trim(), by, paid:false,
       date:String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0")};
     draft = {key, amt:0, note:""};
     cambiar(l=>l.concat(c));
   };
-  f.querySelector(".btn").onclick = sumar;
-  [monto, det].forEach(i=>i.addEventListener("keydown", ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); sumar(); }}));
+  ["a","b"].forEach((by,i)=>{ const btn = f.querySelector(".p"+by); btn.textContent = "Pagó "+names[i]; btn.onclick = ()=>sumar(by); });
+  [monto, det].forEach(i=>i.addEventListener("keydown", ev=>{ if(ev.key==="Enter") ev.preventDefault(); }));
   r.appendChild(f);
 }
 
@@ -485,15 +522,20 @@ function updateTotals(){
   let tot=0,tA=0,tB=0, falta=0,fA=0,fB=0;
   m.exp.forEach((e,i)=>{
     const [a,b]=shares(e.amount,pa); tot+=e.amount; tA+=a; tB+=b;
-    const pend=pendiente(e), [pA,pB]=shares(pend,pa); falta+=pend; fA+=pA; fB+=pB;
+    const pend=pendiente(e), [pA,pB]=shares(pend,pa);
+    if(esComida(e)){   // lo ya comprado no se le debe a nadie de afuera: solo se compensa entre los dos
+      const c=cuentaComida(e,pa), [uA,uB]=shares(c.sinAsignar,pa); falta+=c.sinAsignar; fA+=uA+c.debeA; fB+=uB-c.debeA;
+    } else { falta+=pend; fA+=pA; fB+=pB; }
     if(rows[i]){ rows[i].querySelector(".res").textContent=money(e.amount);
-      const suma=rows[i].querySelector(".suma"); if(suma) suma.textContent="Pendiente: "+money(pend);
+      const suma=rows[i].querySelector(".suma"); if(suma) suma.textContent="Sin saldar: "+money(pend);
+      if(esComida(e)) pintarCuenta(rows[i].querySelector(".cuenta"), e, pa);
       const sa=rows[i].querySelector(".sa"), sb=rows[i].querySelector(".sb");
       sa.textContent=money(esComida(e)?pA:a); sb.textContent=money(esComida(e)?pB:b); sa.dataset.who=names[0]; sb.dataset.who=names[1]; }
   });
   $("tTot").textContent=money(tot); $("tA").textContent=money(tA); $("tB").textContent=money(tB);
   $("tA").dataset.who=names[0]; $("tB").dataset.who=names[1];
-  $("fTot").textContent=money(falta); $("fA").textContent=money(fA); $("fB").textContent=money(fB);
+  const poner = v => r2(v)<0 ? "Recibe "+money(-v) : money(v);
+  $("fTot").textContent=money(falta); $("fA").textContent=poner(fA); $("fB").textContent=poner(fB);
   $("fA").dataset.who=names[0]; $("fB").dataset.who=names[1];
   $("sA").textContent=names[0]+" paga"; $("sB").textContent=names[1]+" paga";
   $("sAv").textContent=money(tA); $("sBv").textContent=money(tB);
