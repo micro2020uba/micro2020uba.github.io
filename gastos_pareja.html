@@ -54,6 +54,13 @@ button,input{font:inherit;color:inherit}
 .row .n{font-weight:600;display:flex;align-items:center;gap:8px;min-width:0}
 .row .n input{width:24px;height:24px;accent-color:var(--ok);flex:none}
 .row.paid .n span{text-decoration:line-through;color:var(--mute)}
+.row .n .res{margin-left:auto;font-weight:700;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.row .n .tog{background:none;border:none;color:var(--mute);cursor:pointer;font-size:1.1rem;padding:4px 10px;flex:none}
+.row:not(.paid) .res,.row:not(.paid) .tog,.row.open .res{display:none}
+.row.open .tog{margin-left:auto}
+.row.paid .n{cursor:pointer}
+.row.paid:not(.open){display:block;padding:6px 0}
+.row.paid:not(.open)>:not(.n){display:none}
 .amt{position:relative}
 .amt span{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--mute);pointer-events:none}
 .amt input{width:100%;border:2px solid var(--line);background:var(--card);border-radius:10px;padding:8px 8px 8px 24px;text-align:right;font-weight:700;font-size:1.1rem;font-variant-numeric:tabular-nums;letter-spacing:.02em}
@@ -141,12 +148,12 @@ th:first-child,td:first-child{text-align:left}
         <div class="cols">
           <div class="who a">
             <div class="nm" id="nameA"></div>
-            <label for="incA">Sueldo del mes</label><div class="amt"><span>$</span><input id="incA" inputmode="numeric" placeholder="0"></div>
+            <label for="incA">Sueldo del mes</label><div class="amt"><span>$</span><input id="incA" inputmode="decimal" placeholder="0"></div>
             <div class="pct" id="pctA"></div>
           </div>
           <div class="who b">
             <div class="nm" id="nameB"></div>
-            <label for="incB">Sueldo del mes</label><div class="amt"><span>$</span><input id="incB" inputmode="numeric" placeholder="0"></div>
+            <label for="incB">Sueldo del mes</label><div class="amt"><span>$</span><input id="incB" inputmode="decimal" placeholder="0"></div>
             <div class="pct" id="pctB"></div>
           </div>
         </div>
@@ -194,17 +201,17 @@ th:first-child,td:first-child{text-align:left}
       <div class="card">
         <h2>5. Meta de ahorro de los dos</h2>
         <div class="cols">
-          <div class="fld"><label for="goalAmt">Meta total</label><div class="amt"><span>$</span><input id="goalAmt" inputmode="numeric" placeholder="0"></div></div>
+          <div class="fld"><label for="goalAmt">Meta total</label><div class="amt"><span>$</span><input id="goalAmt" inputmode="decimal" placeholder="0"></div></div>
           <div class="fld"><label for="goalEnd">Quieren llegar en (mes)</label><input type="month" id="goalEnd"></div>
         </div>
         <div class="cols" style="margin-top:12px">
-          <div class="fld"><label for="goalBase">Ya tienen ahorrado desde antes</label><div class="amt"><span>$</span><input id="goalBase" inputmode="numeric" placeholder="0"></div></div>
-          <div class="fld"><label for="varios">Gastos varios que prevén este mes</label><div class="amt"><span>$</span><input id="varios" inputmode="numeric" placeholder="0"></div></div>
+          <div class="fld"><label for="goalBase">Ya tienen ahorrado desde antes</label><div class="amt"><span>$</span><input id="goalBase" inputmode="decimal" placeholder="0"></div></div>
+          <div class="fld"><label for="varios">Gastos varios que prevén este mes</label><div class="amt"><span>$</span><input id="varios" inputmode="decimal" placeholder="0"></div></div>
         </div>
         <div class="gbar" aria-hidden="true"><i id="gFill"></i></div>
         <p class="hint" id="gProg" style="margin-top:0"></p>
         <div id="goalRes"></div>
-        <div class="fld" style="margin-top:16px"><label for="realSaved">Lo que realmente ahorraron entre los dos este mes (cargarlo al terminar el mes)</label><div class="amt"><span>$</span><input id="realSaved" inputmode="numeric" placeholder="0"></div></div>
+        <div class="fld" style="margin-top:16px"><label for="realSaved">Lo que realmente ahorraron entre los dos este mes (cargarlo al terminar el mes)</label><div class="amt"><span>$</span><input id="realSaved" inputmode="decimal" placeholder="0"></div></div>
       </div>
     </section>
 
@@ -236,7 +243,9 @@ const MESES = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto"
 const $ = id => document.getElementById(id);
 const NB = "\u00A0";
 const group = s => String(s).replace(/\B(?=(\d{3})+(?!\d))/g, NB);   // 1000000 -> 1 000 000
-const money = n => "$" + NB + group(Math.round(n||0));
+const r2 = n => Math.round((n||0)*100)/100;
+const fmtNum = n => { const [i,d] = r2(n).toFixed(2).split("."); return group(i) + (d==="00" ? "" : ","+d); };
+const money = n => "$" + NB + fmtNum(n);
 const fmtPct = n => (Math.round(n*10)/10).toString().replace(".",",") + "%";
 const ymKey = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
 const nowKey = ymKey(new Date());
@@ -247,6 +256,7 @@ try{ firebase.initializeApp(firebaseConfig); fs = firebase.firestore(); }catch(e
 let goal = {amount:10000000, end:"2027-08", base:0};
 let names = ["Dai","Santy"], months = {}, timers = {}, deferRender = false, pushed = false;
 const LS = "gp.local.v1";
+const abiertos = new Set();             // gastos pagados que están desplegados
 try{ const L = JSON.parse(localStorage.getItem(LS)||"null"); if(L){ months = L.months||{}; if(L.goal) goal = Object.assign({}, goal, L.goal); } }catch(e){}
 function persist(){ try{ localStorage.setItem(LS, JSON.stringify({months, goal})); }catch(e){} }
 function problem(err){
@@ -304,19 +314,26 @@ function getMonth(k){
   return months[k];
 }
 function split(m){ const t=m.incA+m.incB, pa=t>0?m.incA/t:.5; return {pa,pb:1-pa,hasInc:t>0}; }
-function shares(amount,pa){ const a=Math.round(amount*pa); return [a, amount-a]; }
+function shares(amount,pa){ const f=Number.isInteger(amount)?1:100, a=Math.round(amount*pa*f)/f; return [a, r2(amount-a)]; }
 
 function bindMoney(inp, cb){
-  inp.addEventListener("input", ()=>{
-    const pos = inp.selectionStart, before = inp.value.slice(0,pos).replace(/\D/g,"").length;
-    const digits = inp.value.replace(/\D/g,"").replace(/^0+(?=\d)/,"");
-    inp.value = group(digits).replace(/\u00A0/g," ");
-    let c=0,i=0; for(; i<inp.value.length && c<before; i++){ if(/\d/.test(inp.value[i])) c++; }
+  inp.addEventListener("input", ev=>{
+    let raw = inp.value, pos = inp.selectionStart;
+    // al pegar "1.234,50" los puntos son de miles; al tipear, punto o coma = decimal
+    if(ev.inputType==="insertFromPaste" && /^\D*\d{1,3}(\.\d{3})+(,\d*)?\s*$/.test(raw)){ raw = raw.replace(/\./g,""); pos = raw.length; }
+    const clean = t => t.replace(/\./g,",").replace(/[^\d,]/g,"");
+    const before = clean(raw.slice(0,pos)).length;
+    const parts = clean(raw).split(","), hasDec = parts.length>1;
+    let int = parts[0].replace(/^0+(?=\d)/,""); if(hasDec && !int) int = "0";
+    const dec = parts.slice(1).join("").slice(0,2);
+    inp.value = group(int).replace(/\u00A0/g," ") + (hasDec ? ","+dec : "");
+    let c=0,i=0; for(; i<inp.value.length && c<before; i++){ if(/[\d,]/.test(inp.value[i])) c++; }
     try{ inp.setSelectionRange(i,i); }catch(e){}
-    cb(Number(digits||0));
+    cb(Number((int||"0")+"."+(dec||"0")));
   });
+  inp.addEventListener("blur", ()=>{ if(inp.value.includes(",")) inp.value = showNum(Number(inp.value.replace(/\s/g,"").replace(",","."))); });
 }
-const showNum = n => n ? group(n).replace(/\u00A0/g," ") : "";
+const showNum = n => n ? fmtNum(n).replace(/\u00A0/g," ") : "";
 
 function paintInc(m){
   const {pa,pb,hasInc}=split(m);
@@ -341,8 +358,8 @@ function render(){
   m.exp.forEach((e,i)=>{
     const r = document.createElement("div");
     r.className = "grid row"+(e.paid?" paid":"");
-    r.innerHTML = `<div class="n"><input type="checkbox" ${e.paid?"checked":""}><span></span></div>
-      <div class="amt"><span>$</span><input inputmode="numeric" placeholder="0"></div>
+    r.innerHTML = `<div class="n"><input type="checkbox" ${e.paid?"checked":""}><span></span><b class="res"></b><button type="button" class="tog"></button></div>
+      <div class="amt"><span>$</span><input inputmode="decimal" placeholder="0"></div>
       <div class="big sa"></div><div class="big sb"></div>
       <button class="del" title="Quitar">✕</button>`;
     r.querySelector(".n span").textContent = e.name;
@@ -354,7 +371,12 @@ function render(){
     inp.setAttribute("aria-label","Importe de "+e.name);
     inp.value = showNum(e.amount);
     bindMoney(inp, v=>{ e.amount=v; saveMonth(cur); updateTotals(); });
-    r.querySelector(".n input").addEventListener("change", ev=>{ e.paid=ev.target.checked; r.classList.toggle("paid",e.paid); saveMonth(cur); });
+    const key = cur+"|"+e.name, tog = r.querySelector(".tog");
+    const setOpen = open=>{ open ? abiertos.add(key) : abiertos.delete(key); r.classList.toggle("open",open);
+      tog.textContent = open?"▴":"▾"; tog.setAttribute("aria-expanded",open); tog.setAttribute("aria-label",(open?"Contraer ":"Ver detalle de ")+e.name); };
+    setOpen(e.paid && abiertos.has(key));
+    r.querySelector(".n input").addEventListener("change", ev=>{ e.paid=ev.target.checked; r.classList.toggle("paid",e.paid); setOpen(false); saveMonth(cur); });
+    r.querySelector(".n").addEventListener("click", ev=>{ if(e.paid && ev.target.tagName!=="INPUT") setOpen(!r.classList.contains("open")); });
     r.querySelector(".del").addEventListener("click", ()=>{ if(confirm(`¿Quitar "${e.name}" de este mes?`)){ m.exp.splice(i,1); saveMonth(cur); render(); }});
     box.appendChild(r);
   });
@@ -379,7 +401,8 @@ function updateTotals(){
   let tot=0,tA=0,tB=0;
   m.exp.forEach((e,i)=>{
     const [a,b]=shares(e.amount,pa); tot+=e.amount; tA+=a; tB+=b;
-    if(rows[i]){ const sa=rows[i].querySelector(".sa"), sb=rows[i].querySelector(".sb");
+    if(rows[i]){ rows[i].querySelector(".res").textContent=money(e.amount);
+      const sa=rows[i].querySelector(".sa"), sb=rows[i].querySelector(".sb");
       sa.textContent=money(a); sb.textContent=money(b); sa.dataset.who=names[0]; sb.dataset.who=names[1]; }
   });
   $("tTot").textContent=money(tot); $("tA").textContent=money(tA); $("tB").textContent=money(tB);
