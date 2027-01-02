@@ -94,6 +94,9 @@ table.cta td b{white-space:nowrap}
 table.cta tr.fin td{font-weight:800;border-bottom:none;color:var(--ink)}
 .row .del.seguro,.food .del.seguro,.food .btn.seguro{background:var(--warn);color:var(--card);border-radius:8px;font-size:.85rem;font-weight:700;padding:6px 8px}
 .suma{border-radius:10px;padding:8px;text-align:right;font-weight:800;font-size:1.1rem;white-space:nowrap}
+.row .campo{min-width:0}
+.copiar{display:block;width:100%;margin-top:6px;border:2px dashed var(--line);background:none;border-radius:10px;padding:6px;font-size:.8rem;font-weight:700;color:var(--b);cursor:pointer}
+#rows .add{margin:0;padding:12px 0;border-bottom:1px solid var(--line)}
 .amt{position:relative}
 .amt span{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--mute);pointer-events:none}
 .amt input{width:100%;border:2px solid var(--line);background:var(--card);border-radius:10px;padding:8px 8px 8px 24px;text-align:right;font-weight:700;font-size:1.1rem;font-variant-numeric:tabular-nums;letter-spacing:.02em}
@@ -145,6 +148,7 @@ th:first-child,td:first-child{text-align:left}
   .row{grid-template-columns:1fr 1fr;grid-template-areas:"n x" "m m" "a b";row-gap:8px}
   .row.comida{grid-template-areas:"n x" "m m" "f f" "a b"}
   .row .food{grid-area:f}
+  .row .campo{grid-area:m}
   .row .n{grid-area:n} .row .amt{grid-area:m} .row .del{grid-area:x;justify-self:end}
   .row .sa{grid-area:a;text-align:left} .row .sb{grid-area:b;text-align:left}
   .row .big::before{content:attr(data-who);display:block;font-size:.75rem;font-weight:500;color:var(--mute)}
@@ -202,11 +206,11 @@ th:first-child,td:first-child{text-align:left}
         <div id="rows"></div>
         <div class="grid total"><div>Total del mes</div><div class="big" id="tTot"></div><div class="big sa" id="tA" data-who=""></div><div class="big sb" id="tB" data-who=""></div><div></div></div>
         <div class="grid total falta"><div>Falta pagar</div><div class="big" id="fTot"></div><div class="big sa" id="fA" data-who=""></div><div class="big sb" id="fB" data-who=""></div><div></div></div>
-        <div id="final"></div>
         <div class="add">
           <input id="newName" placeholder="Agregar otro gasto (ej: Celular)" maxlength="30" aria-label="Nombre del nuevo gasto">
           <button class="btn" id="addBtn" type="button">Agregar</button>
         </div>
+        <div id="final"></div>
         <p class="hint">Tildá cada gasto cuando ya lo pagaron. En Comida se tilda cada compra cuando ya arreglaron las cuentas entre ustedes.</p>
       </div>
 
@@ -295,6 +299,7 @@ let goal = {amount:10000000, end:"2027-08", base:0};
 let libro = {};   // libro[mes][id] = compra, o los campos cambiados de una compra
 let names = ["Dai","Santy"], months = {}, timers = {}, deferRender = false, pushed = false;
 const LS = "gp.local.v1";
+const cajaAgregar = document.querySelector(".add");
 const abiertos = new Set();             // gastos pagados que están desplegados
 const esComida = e => e.name.trim().toLowerCase()==="comida";   // este gasto se carga compra por compra
 let draft = {key:"", amt:0, note:""};   // compra a medio escribir
@@ -310,6 +315,7 @@ function compras(e, k=cur){
 // el importe de Comida siempre se calcula a partir de sus compras
 function sincronizarComida(k){
   const m = months[k]; if(!m || !m.exp) return;
+  m.exp.sort((a,b)=>esComida(a)-esComida(b));
   m.exp.filter(esComida).forEach(e=>{
     e.items = base(e).map(c=>Object.assign({paid:!!e.paid}, c)); e.paid = false;
     e.amount = r2(compras(e,k).reduce((t,c)=>t+c.amount,0));
@@ -444,7 +450,17 @@ function render(){
     inp.placeholder = pe && pe.amount ? showNum(pe.amount) : "0";   // sugerencia en gris: lo del mes anterior
     inp.setAttribute("aria-label","Importe de "+e.name);
     inp.value = showNum(e.amount);
-    bindMoney(inp, v=>{ e.amount=v; saveMonth(cur); updateTotals(); });
+    let copiar = null;
+    const antes = months[shift(cur,-1)], ant = antes && antes.exp.find(x=>x.name===e.name);
+    if(/^(alquiler|expensas)$/i.test(e.name.trim()) && ant && ant.amount){
+      const campo = document.createElement("div"); campo.className = "campo";
+      copiar = document.createElement("button"); copiar.type = "button"; copiar.className = "copiar";
+      copiar.textContent = "Copiar "+label(shift(cur,-1)).split(" ")[0].toLowerCase()+": "+money(ant.amount);
+      copiar.hidden = !!e.amount;
+      r.querySelector(".amt").replaceWith(campo); campo.append(inp.parentNode, copiar);
+      copiar.onclick = ()=>{ e.amount = ant.amount; inp.value = showNum(e.amount); copiar.hidden = true; saveMonth(cur); updateTotals(); };
+    }
+    bindMoney(inp, v=>{ e.amount=v; if(copiar) copiar.hidden = !!v; saveMonth(cur); updateTotals(); });
     const key = cur+"|"+e.name, tog = r.querySelector(".tog");
     const setOpen = open=>{ open ? abiertos.add(key) : abiertos.delete(key); r.classList.toggle("open",open);
       tog.textContent = open?"▴":"▾"; tog.setAttribute("aria-expanded",open); tog.setAttribute("aria-label",(open?"Contraer ":"Ver detalle de ")+e.name); };
@@ -456,6 +472,7 @@ function render(){
     box.appendChild(r);
   });
   if(!m.exp.length) box.innerHTML = '<div class="empty">No hay gastos. Agregá el primero abajo.</div>';
+  box.insertBefore(cajaAgregar, box.querySelector(".row.comida"));
   $("goalAmt").value = showNum(goal.amount); $("goalBase").value = showNum(goal.base);
   $("goalEnd").value = goal.end; $("varios").value = showNum(m.varios); $("realSaved").value = showNum(m.saved);
   renderChips();
