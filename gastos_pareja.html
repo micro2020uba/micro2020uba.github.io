@@ -63,12 +63,14 @@ button,input{font:inherit;color:inherit}
 .row.paid:not(.open)>:not(.n){display:none}
 .food{grid-column:1/-1;border:2px solid var(--line);border-radius:12px;padding:10px 12px}
 .food ul{list-style:none;margin:0 0 8px;padding:0}
-.food li{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--line)}
-.food li span{flex:1;min-width:0;color:var(--mute);font-size:.9rem;overflow-wrap:anywhere}
+
+.food li{display:grid;grid-template-columns:24px auto minmax(0,1fr) auto;grid-template-areas:"c t t x" "c q m x";align-items:center;column-gap:8px;row-gap:2px;padding:6px 0;border-bottom:1px solid var(--line)}
+.food li input{grid-area:c} .food li .quien{grid-area:q} .food li b{grid-area:m;justify-self:end} .food li .del{grid-area:x}
+.food li span{grid-area:t;min-width:0;color:var(--mute);font-size:.9rem;overflow-wrap:anywhere}
 .food li b{white-space:nowrap;font-variant-numeric:tabular-nums}
 .food .alta{display:flex;flex-wrap:wrap;gap:8px}
 .food .alta .amt{flex:1 1 130px}
-.food .alta .det{flex:2 1 140px;min-width:0;border:2px solid var(--line);background:var(--card);border-radius:10px;padding:8px 10px}
+.food .alta .det{flex:1 1 100%;min-width:0;border:2px solid var(--line);background:var(--card);border-radius:10px;padding:8px 10px}
 .food .alta .btn{flex:1 0 auto}
 .food li input{width:24px;height:24px;accent-color:var(--ok);flex:none}
 .food li.ok span,.food li.ok b{text-decoration:line-through;color:var(--mute);font-weight:500}
@@ -84,6 +86,13 @@ button,input{font:inherit;color:inherit}
 .food .cuenta{margin-top:10px;font-size:.9rem;color:var(--mute)}
 .food .cuenta strong{display:block;font-size:1.1rem;color:var(--ink);margin-top:6px}
 .food .cuenta .btn{width:100%;margin-top:8px}
+table.cta{min-width:0;table-layout:fixed;margin-top:8px;font-size:.76rem;color:var(--ink)}
+table.cta th,table.cta td{padding:7px 0 7px 6px;white-space:normal;vertical-align:top}
+table.cta th:first-child,table.cta td:first-child{padding-left:0;width:28%;color:var(--mute);font-weight:500}
+table.cta thead th:nth-child(2){color:var(--a)} table.cta thead th:nth-child(3){color:var(--b)}
+table.cta td b{white-space:nowrap}
+table.cta tr.fin td{font-weight:800;border-bottom:none;color:var(--ink)}
+.row .del.seguro,.food .del.seguro,.food .btn.seguro{background:var(--warn);color:var(--card);border-radius:8px;font-size:.85rem;font-weight:700;padding:6px 8px}
 .suma{border-radius:10px;padding:8px;text-align:right;font-weight:800;font-size:1.1rem;white-space:nowrap}
 .amt{position:relative}
 .amt span{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--mute);pointer-events:none}
@@ -140,7 +149,7 @@ th:first-child,td:first-child{text-align:left}
   .row .sa{grid-area:a;text-align:left} .row .sb{grid-area:b;text-align:left}
   .row .big::before{content:attr(data-who);display:block;font-size:.75rem;font-weight:500;color:var(--mute)}
   .total{grid-template-columns:1fr 1fr}
-  .total .big{text-align:left}
+  .total .big{text-align:left;white-space:normal}
   .cols,.summary{grid-template-columns:1fr}
 }
 </style>
@@ -193,6 +202,7 @@ th:first-child,td:first-child{text-align:left}
         <div id="rows"></div>
         <div class="grid total"><div>Total del mes</div><div class="big" id="tTot"></div><div class="big sa" id="tA" data-who=""></div><div class="big sb" id="tB" data-who=""></div><div></div></div>
         <div class="grid total falta"><div>Falta pagar</div><div class="big" id="fTot"></div><div class="big sa" id="fA" data-who=""></div><div class="big sb" id="fB" data-who=""></div><div></div></div>
+        <div id="final"></div>
         <div class="add">
           <input id="newName" placeholder="Agregar otro gasto (ej: Celular)" maxlength="30" aria-label="Nombre del nuevo gasto">
           <button class="btn" id="addBtn" type="button">Agregar</button>
@@ -262,6 +272,7 @@ const firebaseConfig = {
 };
 /* ================================================================================= */
 
+const CP = "_compras_";               // + mes: ficha aparte donde cada compra de comida se guarda por separado
 const COL = "gastos_pareja";           // una ficha por mes (id "2026-12") + una ficha "_config" con los nombres
 const DEFAULT_EXP = [["Alquiler",0],["Expensas",0],["Internet",0],["Luz",0],["Gas",0],["Comida",0]];
 const PCTS = [0,10,20,30,40,50];
@@ -281,17 +292,40 @@ let cur = nowKey;
 let fs = null;
 try{ firebase.initializeApp(firebaseConfig); fs = firebase.firestore(); }catch(e){ console.error("Firebase no disponible:", e); }
 let goal = {amount:10000000, end:"2027-08", base:0};
+let libro = {};   // libro[mes][id] = compra, o los campos cambiados de una compra
 let names = ["Dai","Santy"], months = {}, timers = {}, deferRender = false, pushed = false;
 const LS = "gp.local.v1";
 const abiertos = new Set();             // gastos pagados que están desplegados
 const esComida = e => e.name.trim().toLowerCase()==="comida";   // este gasto se carga compra por compra
 let draft = {key:"", amt:0, note:""};   // compra a medio escribir
 // si ya había un total cargado a mano, pasa a ser la primera compra
-const compras = e => (e.items || (e.amount ? [{id:"previo", amount:e.amount, note:"Cargado antes", date:""}] : []))
-  .map(c=>c.paid===undefined ? Object.assign({}, c, {paid:!!e.paid}) : c);
+// base = compras que ya estaban dentro del mes (versión anterior)
+const base = e => e.items || (e.amount ? [{id:"previo", amount:e.amount, note:"Cargado antes", date:""}] : []);
+function compras(e, k=cur){
+  const cambios = libro[k]||{}, vistas = new Set();
+  const lista = base(e).map(c=>{ vistas.add(c.id); return Object.assign({paid:!!e.paid}, c, cambios[c.id]); });
+  Object.keys(cambios).sort().forEach(id=>{ if(!vistas.has(id) && cambios[id].amount) lista.push(Object.assign({paid:false}, cambios[id], {id})); });
+  return lista.filter(c=>!c.del);
+}
+// el importe de Comida siempre se calcula a partir de sus compras
+function sincronizarComida(k){
+  const m = months[k]; if(!m || !m.exp) return;
+  m.exp.filter(esComida).forEach(e=>{
+    e.items = base(e).map(c=>Object.assign({paid:!!e.paid}, c)); e.paid = false;
+    e.amount = r2(compras(e,k).reduce((t,c)=>t+c.amount,0));
+  });
+}
+// escribe solo la compra tocada: no pisa las demás ni revive las borradas
+function guardarCompra(k, id, cambios){
+  libro[k] = libro[k]||{};
+  libro[k][id] = Object.assign({}, libro[k][id], cambios);
+  persist();
+  if(fs) fs.collection(COL).doc(CP+k).set({items:{[id]:cambios}}, {merge:true})
+    .catch(err=>{ $("syncTxt").textContent="No se pudo guardar"; console.error(err); problem(err); });
+}
 const pendiente = e => esComida(e) ? r2(compras(e).reduce((t,c)=>t+(c.paid?0:c.amount),0)) : (e.paid?0:e.amount);
-try{ const L = JSON.parse(localStorage.getItem(LS)||"null"); if(L){ months = L.months||{}; if(L.goal) goal = Object.assign({}, goal, L.goal); } }catch(e){}
-function persist(){ try{ localStorage.setItem(LS, JSON.stringify({months, goal})); }catch(e){} }
+try{ const L = JSON.parse(localStorage.getItem(LS)||"null"); if(L){ months = L.months||{}; libro = L.libro||{}; if(L.goal) goal = Object.assign({}, goal, L.goal); } }catch(e){}
+function persist(){ try{ localStorage.setItem(LS, JSON.stringify({months, libro, goal})); }catch(e){} }
 function problem(err){
   const fake = String(firebaseConfig.apiKey).indexOf("PEGAR")===0, code = err && (err.code||err.message);
   const msg = fake ? "Falta pegar el firebaseConfig en gastos_pareja.html: por eso no se guarda ni se comparte entre dispositivos."
@@ -309,6 +343,7 @@ function listen(){
     snap.docChanges().forEach(ch=>{
       const id = ch.doc.id, d = ch.doc.data();
       if(id==="_config"){ if(d.goal) goal = Object.assign({}, goal, d.goal); return; }
+      if(id.startsWith(CP)){ const k=id.slice(CP.length); if(ch.type==="removed") delete libro[k]; else libro[k]=d.items||{}; return; }
       if(timers[id]) return;                       // hay un cambio mío sin guardar: no lo piso
       if(ch.type==="removed") delete months[id]; else months[id] = d;
     });
@@ -323,16 +358,21 @@ function listen(){
   }, err=>{ $("syncTxt").textContent = "Sin conexión o sin permiso (revisá las reglas de Firestore)"; console.error(err); problem(err); render(); });
 }
 function saveMonth(k){
+  sincronizarComida(k);
   months[k].touched = true; persist();
   clearTimeout(timers[k]);
   $("syncTxt").textContent = "Guardando…";
-  timers[k] = setTimeout(()=>{
-    const m = months[k];
-    if(!fs){ delete timers[k]; return; }
-    fs.collection(COL).doc(k).set({incA:m.incA, incB:m.incB, exp:m.exp, savePct:getPct(m), varios:m.varios||0, saved:m.saved||0, touched:true}).then(()=>{ delete timers[k]; $("syncTxt").textContent="✓ Guardado y compartido"; })
-      .catch(e=>{ delete timers[k]; $("syncTxt").textContent="No se pudo guardar"; console.error(e); problem(e); });
-  }, 600);
+  timers[k] = setTimeout(()=>writeMonth(k), 600);
 }
+function writeMonth(k){
+  clearTimeout(timers[k]);
+  const m = months[k];
+  if(!fs){ delete timers[k]; return; }
+  fs.collection(COL).doc(k).set({incA:m.incA, incB:m.incB, exp:m.exp, savePct:getPct(m), varios:m.varios||0, saved:m.saved||0, touched:true}, {merge:true}).then(()=>{ delete timers[k]; $("syncTxt").textContent="✓ Guardado y compartido"; })
+    .catch(e=>{ delete timers[k]; $("syncTxt").textContent="No se pudo guardar"; console.error(e); problem(e); });
+}
+// si se cierra la página o se pasa a otra app, no esperar los 600 ms
+document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="hidden") Object.keys(timers).forEach(writeMonth); });
 function saveCfg(){ persist(); if(!fs) return; fs.collection(COL).doc("_config").set({goal}, {merge:true}); }
 
 /* ---------- Lógica ---------- */
@@ -381,6 +421,7 @@ function render(){
   deferRender = false;
   if(!$("vHist").hidden){ renderHist(); return; }
   const m = getMonth(cur), {pa} = split(m);
+  sincronizarComida(cur);
   $("mname").innerHTML = label(cur)+(cur===nowKey?"<small>Mes actual</small>":"");
   $("goNow").hidden = cur===nowKey;
   $("nameA").textContent = names[0]; $("nameB").textContent = names[1];
@@ -410,7 +451,7 @@ function render(){
     setOpen(e.paid && abiertos.has(key));
     r.querySelector(".n input").addEventListener("change", ev=>{ e.paid=ev.target.checked; r.classList.toggle("paid",e.paid); setOpen(false); saveMonth(cur); updateTotals(); });
     r.querySelector(".n").addEventListener("click", ev=>{ if(e.paid && ev.target.tagName!=="INPUT") setOpen(!r.classList.contains("open")); });
-    r.querySelector(".del").addEventListener("click", ()=>{ if(confirm(`¿Quitar "${e.name}" de este mes?`)){ m.exp.splice(i,1); saveMonth(cur); render(); }});
+    confirmar(r.querySelector(".del"), "¿Borrar?", ()=>{ const x=getMonth(cur).exp, j=x.findIndex(y=>y.name===e.name); if(j>=0){ if(esComida(x[j])) compras(x[j]).forEach(c=>guardarCompra(cur, c.id, {del:true})); x.splice(j,1); } saveMonth(cur); render(); });
     if(esComida(e)) armarComida(r, e);
     box.appendChild(r);
   });
@@ -433,19 +474,36 @@ function pintarCuenta(box, e, pa){
   box.innerHTML = "";
   const linea = (tag,t)=>{ const el=document.createElement(tag); el.textContent=t; box.appendChild(el); return el; };
   if(c.total){
-    linea("div", `${names[0]} pagó ${money(c.pagoA)} y le corresponden ${money(c.leTocaA)}.`);
-    linea("div", `${names[1]} pagó ${money(c.pagoB)} y le corresponden ${money(c.leTocaB)}.`);
+    linea("div", `Compras sin saldar: ${money(c.total)}. Según los sueldos, ${names[0]} pone el ${fmtPct(pa*100)} y ${names[1]} el ${fmtPct((1-pa)*100)}.`);
+    const saldo = v => v>0 ? "Debe "+columna(v) : v<0 ? "A favor "+columna(-v) : "A mano";
+    box.insertAdjacentHTML("beforeend", tabla([
+      ["Pagó", columna(c.pagoA), columna(c.pagoB)],
+      ["Le corresponde", columna(c.leTocaA), columna(c.leTocaB)],
+      ["Diferencia", saldo(c.debeA), saldo(-c.debeA), "fin"]]));
     linea("strong", c.debeA>0 ? `${names[0]} le pasa ${money(c.debeA)} a ${names[1]}`
       : c.debeA<0 ? `${names[1]} le pasa ${money(-c.debeA)} a ${names[0]}` : "Están a mano");
     const b = linea("button", "Marcar todo como saldado"); b.type="button"; b.className="btn alt";
-    b.onclick = ()=>{
-      if(!confirm("¿Ya arreglaron las cuentas? Se marcan como saldadas las compras que tienen quién pagó.")) return;
+    confirmar(b, "Tocá de nuevo para confirmar", ()=>{
       const x = getMonth(k).exp.find(y=>y.name===name); if(!x) return;
-      x.items = compras(x).map(y=>y.by ? Object.assign({}, y, {paid:true}) : y); x.paid = false;
+      compras(x,k).filter(y=>y.by && !y.paid).forEach(y=>guardarCompra(k, y.id, {paid:true}));
       saveMonth(k); render();
-    };
+    });
   }
   if(c.sinAsignar) linea("div", `Hay ${money(c.sinAsignar)} sin indicar quién pagó: tocá "¿Quién?".`);
+}
+
+function confirmar(btn, aviso, accion){
+  const antes = btn.textContent; let reloj;
+  btn.onclick = ()=>{
+    if(btn.classList.contains("seguro")){ clearTimeout(reloj); accion(); return; }
+    btn.classList.add("seguro"); btn.textContent = aviso;
+    reloj = setTimeout(()=>{ btn.classList.remove("seguro"); btn.textContent = antes; }, 4000);
+  };
+}
+const columna = v => "<b>"+money(v)+"</b>";
+function tabla(filas){   // [concepto, Dai, Santy, clase]
+  return `<table class="cta"><thead><tr><th></th><th>${esc(names[0])}</th><th>${esc(names[1])}</th></tr></thead><tbody>`
+    + filas.map(([t,a,b,cl])=>`<tr class="${cl||""}"><td>${t}</td><td>${a}</td><td>${b}</td></tr>`).join("") + "</tbody></table>";
 }
 
 function armarComida(r, e){
@@ -460,27 +518,21 @@ function armarComida(r, e){
     <input class="det" maxlength="40" placeholder="Detalle" aria-label="Detalle de la compra">
     <button type="button" class="btn pa"></button><button type="button" class="btn pb"></button></div><div class="cuenta"></div><p class="mes"></p>`;
   // se busca el gasto en el momento: la otra persona pudo haber sincronizado cambios
-  const cambiar = fn => {
-    const x = getMonth(k).exp.find(y=>y.name===name); if(!x) return;
-    x.items = fn(compras(x).slice());
-    x.paid = false;
-    x.amount = r2(x.items.reduce((t,c)=>t+c.amount,0));
-    saveMonth(k); render();
-  };
+  const anotar = (id, cambios) => { guardarCompra(k, id, cambios); saveMonth(k); render(); };
   compras(e).forEach(c=>{
     const li = document.createElement("li");
     li.className = c.paid?"ok":"";
     li.innerHTML = '<input type="checkbox"><span></span><button type="button" class="quien"></button><b></b><button type="button" class="del" title="Quitar compra">✕</button>';
     li.querySelector("span").textContent = [c.date, c.note].filter(Boolean).join(" · ") || "Compra";
     li.querySelector("b").textContent = money(c.amount);
-    const del = li.querySelector("button"); del.setAttribute("aria-label","Quitar compra de "+money(c.amount));
-    del.onclick = ()=>{ if(confirm(`¿Quitar la compra de ${money(c.amount)}?`)) cambiar(l=>l.filter(y=>y.id!==c.id)); };
+    const del = li.querySelector(".del"); del.setAttribute("aria-label","Quitar compra de "+money(c.amount));
+    confirmar(del, "¿Borrar?", ()=>anotar(c.id, {del:true}));
     const q = li.querySelector(".quien");
     q.className = "quien "+(c.by||""); q.textContent = c.by ? names[c.by==="a"?0:1] : "¿Quién?";
     q.setAttribute("aria-label", c.by ? "Pagó "+q.textContent+". Tocar para cambiar" : "Indicar quién pagó");
-    q.onclick = ()=>cambiar(l=>l.map(y=>y.id===c.id ? Object.assign({}, y, {by:c.by==="a"?"b":"a"}) : y));
+    q.onclick = ()=>anotar(c.id, {by:c.by==="a"?"b":"a"});
     const chk = li.querySelector("input"); chk.checked = c.paid; chk.setAttribute("aria-label","Saldada la compra de "+money(c.amount));
-    chk.onchange = ()=>cambiar(l=>l.map(y=>y.id===c.id ? Object.assign({}, y, {paid:chk.checked}) : y));
+    chk.onchange = ()=>anotar(c.id, {paid:chk.checked});
     f.querySelector(c.paid?".hechas":".pend").appendChild(li);
   });
   const hechas = compras(e).filter(c=>c.paid), ver = f.querySelector(".pagadas"), lista = f.querySelector(".hechas");
@@ -501,7 +553,7 @@ function armarComida(r, e){
     const d = new Date(), c = {id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), amount:draft.amt, note:draft.note.trim(), by, paid:false,
       date:String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0")};
     draft = {key, amt:0, note:""};
-    cambiar(l=>l.concat(c));
+    anotar(c.id, c);
   };
   ["a","b"].forEach((by,i)=>{ const btn = f.querySelector(".p"+by); btn.textContent = "Pagó "+names[i]; btn.onclick = ()=>sumar(by); });
   [monto, det].forEach(i=>i.addEventListener("keydown", ev=>{ if(ev.key==="Enter") ev.preventDefault(); }));
@@ -518,14 +570,17 @@ function renderChips(){
   });
 }
 function updateTotals(){
+  sincronizarComida(cur);
   const m = getMonth(cur), {pa} = split(m), rows = $("rows").querySelectorAll(".row");
   let tot=0,tA=0,tB=0, falta=0,fA=0,fB=0;
+  const det = {gA:0,gB:0,cA:0,cB:0,pA:0,pB:0,nA:0,nB:0};
   m.exp.forEach((e,i)=>{
     const [a,b]=shares(e.amount,pa); tot+=e.amount; tA+=a; tB+=b;
     const pend=pendiente(e), [pA,pB]=shares(pend,pa);
     if(esComida(e)){   // lo ya comprado no se le debe a nadie de afuera: solo se compensa entre los dos
       const c=cuentaComida(e,pa), [uA,uB]=shares(c.sinAsignar,pa); falta+=c.sinAsignar; fA+=uA+c.debeA; fB+=uB-c.debeA;
-    } else { falta+=pend; fA+=pA; fB+=pB; }
+      det.cA+=c.leTocaA; det.cB+=c.leTocaB; det.pA+=c.pagoA; det.pB+=c.pagoB; det.nA+=uA; det.nB+=uB;
+    } else { falta+=pend; fA+=pA; fB+=pB; det.gA+=pA; det.gB+=pB; }
     if(rows[i]){ rows[i].querySelector(".res").textContent=money(e.amount);
       const suma=rows[i].querySelector(".suma"); if(suma) suma.textContent="Sin saldar: "+money(pend);
       if(esComida(e)) pintarCuenta(rows[i].querySelector(".cuenta"), e, pa);
@@ -539,6 +594,13 @@ function updateTotals(){
   $("fA").dataset.who=names[0]; $("fB").dataset.who=names[1];
   $("sA").textContent=names[0]+" paga"; $("sB").textContent=names[1]+" paga";
   $("sAv").textContent=money(tA); $("sBv").textContent=money(tB);
+  const filas = [["Su parte de otros gastos sin pagar", columna(det.gA), columna(det.gB)]];
+  if(det.cA+det.cB) filas.push(["+ Su parte de la comida", columna(det.cA), columna(det.cB)],
+                               ["− Comida que ya pagó", columna(det.pA), columna(det.pB)]);
+  if(det.nA+det.nB) filas.push(["+ Comida sin indicar quién pagó", columna(det.nA), columna(det.nB)]);
+  const final = v => r2(v)<0 ? "Recibe "+columna(-v) : "Pone "+columna(v);
+  filas.push(["= Resultado", final(fA), final(fB), "fin"]);
+  $("final").innerHTML = '<h2 style="margin:18px 0 0">Cómo sale la cuenta</h2>' + tabla(filas);
   const pct=getPct(m), rem=[m.incA-tA, m.incB-tB];
   const sv=rem.map(r=>r>0?Math.round(r*pct/100):0), fr=rem.map((r,i)=>r-sv[i]);
   $("vA").textContent=names[0]; $("vB").textContent=names[1];
@@ -589,6 +651,7 @@ function renderHist(){
   if(!keys.length){ $("histBox").innerHTML='<div class="empty">Todavía no hay meses con datos.</div>'; return; }
   let h = `<table><thead><tr><th>Mes</th><th>Total gastos</th><th>${names[0]} pagó</th><th>${names[1]} pagó</th><th></th></tr></thead><tbody>`;
   keys.forEach(k=>{
+    sincronizarComida(k);
     const m=months[k], {pa}=split(m); let t=0,a=0,b=0;
     m.exp.forEach(e=>{ const s=shares(e.amount,pa); t+=e.amount; a+=s[0]; b+=s[1]; });
     h += `<tr><td><b>${label(k)}</b></td><td>${money(t)}</td><td>${money(a)}</td><td>${money(b)}</td><td><button class="link" data-k="${k}">Abrir</button></td></tr>`;
